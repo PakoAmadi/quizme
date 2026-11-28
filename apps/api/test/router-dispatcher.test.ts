@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EmailAlreadyTakenError } from '../src/domain/errors.ts';
+import { pipe } from '../src/interfaces/http/pipe.ts';
 import type { LookupResult } from '../src/interfaces/http/router/Router.ts';
 import { RouterDispatcher } from '../src/interfaces/http/router/RouterDispatcher.ts';
 import type { Handler } from '../src/interfaces/http/types.ts';
@@ -66,6 +67,41 @@ test('RouterDispatcher', async (t) => {
     await new RouterDispatcher(routerReturning({ handler, params: {} })).dispatch(mockReq(), res);
     assert.equal(state.statusCode, 500);
     assert.deepEqual(state.body, { error: 'Internal Server Error', code: 'INTERNAL_ERROR' });
+  });
+
+  await t.test('500 and a log entry when the handler sends no response', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
+    const handler: Handler = async () => {};
+    const { res, state } = mockRes();
+    await new RouterDispatcher(routerReturning({ handler, params: {} })).dispatch(
+      mockReq({ method: 'POST', url: '/api/tests?x=1' }),
+      res,
+    );
+    assert.equal(state.statusCode, 500);
+    assert.deepEqual(state.body, { error: 'Internal Server Error', code: 'INTERNAL_ERROR' });
+    assert.equal(state.ended, true);
+    assert.match(String(log.mock.calls[0]?.arguments[1]), /POST \/api\/tests finished without sending a response/);
+  });
+
+  await t.test('500 when a pipe of stages ends without an answer', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const handler = pipe(() => ({ user: 1 }), () => {});
+    const { res, state } = mockRes();
+    await new RouterDispatcher(routerReturning({ handler, params: {} })).dispatch(mockReq(), res);
+    assert.equal(state.statusCode, 500);
+    assert.equal(state.ended, true);
+  });
+
+  await t.test('leaves a started stream open after the handler returns', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
+    const handler: Handler = async (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    };
+    const { res, state } = mockRes();
+    await new RouterDispatcher(routerReturning({ handler, params: {} })).dispatch(mockReq(), res);
+    assert.equal(state.statusCode, 200);
+    assert.equal(state.ended, false);
+    assert.equal(log.mock.callCount(), 0);
   });
 
   await t.test('does not try to write headers twice if the response already started', async (t) => {

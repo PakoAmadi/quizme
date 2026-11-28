@@ -30,6 +30,13 @@ export class RouterDispatcher {
       }
 
       await match.handler(req, res, { params: match.params, query: url.searchParams });
+
+      // A handler that returns without answering is a bug: without this the
+      // client would wait until its own timeout. Started-but-open responses
+      // (e.g. SSE streams) are left alone on purpose.
+      if (!res.headersSent) {
+        throw new Error(`Handler for ${req.method} ${url.pathname} finished without sending a response`);
+      }
     } catch (error) {
       this.#handleError(res, error);
     }

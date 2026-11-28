@@ -33,6 +33,8 @@ How to run the project, commands, env, API and code conventions are in [README.m
 - **No ORM:** `pg` + plain parameterized SQL; migrations are numbered `.sql` files. Statistics is mostly aggregate SQL, where an ORM would get in the way. Option for later: generate row types from the DB schema (e.g. `kanel`).
 - **Validation: Zod 4** in `@app/shared`. The same schema validates on the backend (`validateBody`) and frontend (Angular signal forms support Standard Schema), and is exported via `z.toJSONSchema()` for LLM structured output.
 - **Auth: server-side sessions now, bearer tokens later.** One backend, so JWT's stateless benefit doesn't matter, while sessions give instant logout/ban. `authStage` takes a list of strategies; `bearerTokenStrategy` and `HmacTokenService` exist but aren't wired in. CSRF uses the double-submit cookie with Angular's default names.
+- **Registration does not log the user in** (user's decision): `POST /auth/register` returns 201 without a session; the client calls `login` next.
+- **`pipe` builds a new ctx per stage** (`ctx = { ...ctx, ...added }`) and stays that way (user's decision). It does not mutate ctx. A benchmark showed spread ≈ `Object.assign` (~0.4 µs per request), no relevant deopts; the larger cost is `await` on sync stages, which is negligible next to DB I/O.
 - **Frontend:** Angular 22 (standalone, signals, zoneless) + Tailwind 4 + ECharts (`ngx-echarts`). In dev, Angular proxies `/api` to `localhost:3000`; in prod, nginx serves both from one origin, so no CORS and cookies just work.
 
 ## LLM integration (designed, not built)
@@ -81,7 +83,9 @@ word_progress    user_id, word_id, box/ease, next_review_at
 - migrations runner and `set-role` script;
 - 157 tests passing.
 
-The backend has **not yet been run against a real Postgres**.
+The backend **has been run against Postgres 17 in Docker** (2026-11-28): migration `001_auth` applied, and the auth flow (CSRF, validation, register, duplicate email, login, logout, `set-role`) was checked end to end with curl.
+
+On the user's machine, port 3000 may be taken by another project's container (`realworld-docker-api-1`); then run the API with `PORT=3001 npm run dev:api`.
 
 **Next, in order:**
 1. Full DB schema: the model above as migrations.
