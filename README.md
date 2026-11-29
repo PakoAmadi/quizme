@@ -49,7 +49,13 @@ Run every command from the `quizme/` root.
    npm run migrate -w @app/api
    ```
 
-5. Start the API in dev mode (restarts on changes):
+5. Optionally, fill the database with development data (topics, questions, words, tests, attempts and two accounts):
+
+   ```bash
+   npm run seed -w @app/api
+   ```
+
+6. Start the API in dev mode (restarts on changes):
 
    ```bash
    npm run dev:api
@@ -59,7 +65,9 @@ Run every command from the `quizme/` root.
 
 ### First admin
 
-Register through the API, then promote the user:
+With seed data, log in as `admin@quizme.test`; the passwords of both seed accounts are in `apps/api/scripts/seed-data.ts`.
+
+Otherwise, register through the API, then promote the user:
 
 ```bash
 npm run set-role -w @app/api -- you@example.com admin
@@ -73,6 +81,8 @@ npm run set-role -w @app/api -- you@example.com admin
 | `npm run typecheck` | Type-check every package |
 | `npm test` | Run tests in every package |
 | `npm run migrate -w @app/api` | Apply new migrations |
+| `npm run seed -w @app/api` | Fill an empty database with development data; refuses in production |
+| `npm run seed -w @app/api -- --reset` | Delete all learning data and seed accounts, then seed again |
 | `npm run set-role -w @app/api -- <email> <admin\|user>` | Change a user's role |
 
 Add a dependency to a specific package from the root too: `npm i <package> -w @app/api`.
@@ -162,6 +172,33 @@ Create generic stages such as `validateBody(schema)` in a separate constant **be
 - `bigint` comes back as `number` (configured in `db.ts`); `numeric` comes back as a string.
 - Transactions: `db.transaction(async (tx) => { ... })`.
 - Migrations are `db/migrations/NNN_name.sql` files, applied once each, in file-name order. **Never edit** an applied migration; create a new one.
+- Seed data is not a migration: it lives in `apps/api/scripts/seed-data.ts` and is applied by `npm run seed`. It uses a fixed random seed, so every run gives the same data.
+
+#### Tables
+
+One migration per area:
+
+| Migration | Tables |
+|---|---|
+| `001_auth.sql` | `users`, `sessions` |
+| `002_topics.sql` | `topics` (tree); also the `set_updated_at()` trigger function |
+| `003_questions.sql` | `questions`, `answer_options` |
+| `004_words.sql` | `words` |
+| `005_tests.sql` | `tests`, `test_questions` |
+| `006_attempts.sql` | `attempts`, `attempt_answers` |
+| `007_word_progress.sql` | `word_progress` (spaced repetition) |
+| `008_llm_generation.sql` | `llm_providers`, `generation_jobs`; adds `generation_job_id` to `questions` and `words` |
+
+Rules the database enforces itself:
+
+- **A question has exactly 4 options and exactly 1 correct.** A deferred constraint trigger checks this at `COMMIT`, so inside a transaction options can be inserted, swapped or rewritten in any order.
+- A vocabulary topic has `source_lang` and `target_lang`; a quiz topic has neither.
+- Sibling topics have different titles (case-insensitive). At most one LLM provider is the default.
+- An attempt answer refers to exactly one of `question_id` / `word_id`.
+
+Rules that need other rows (questions only in quiz topics, no cycles in the topic tree, a vocabulary test only on a vocabulary topic) are checked in the application.
+
+**Attempts.** When an attempt starts, the server chooses its items and stores them as unanswered `attempt_answers` rows. Each row's `snapshot` keeps the item exactly as shown, including option order, so history stays correct after a question is edited. `selected` is the position (1–4) of the chosen option in that snapshot. The correct position is never sent to the client before the answer.
 
 ### Validation
 
@@ -172,4 +209,6 @@ Schemas live in `packages/shared` (Zod 4) and are used by both the backend (`val
 - The rate limiter keeps its state in memory, so it only works with a single server instance.
 - Sessions have a fixed lifetime with no sliding renewal, and expired sessions are not yet deleted from the database.
 - Behind a reverse proxy (nginx), the rate limiter sees the proxy's IP; `X-Forwarded-For` support is still needed.
-- The frontend (`apps/web`) doesn't exist yet, and the database schema only has `users` and `sessions`.
+- The frontend (`apps/web`) doesn't exist yet.
+- The database schema covers all features, but the API so far only has auth endpoints.
+- The shape of `tests.settings` is provisional (`TestSettings` in `apps/api/scripts/seed-data.ts`) until its Zod schema exists in `@app/shared`.
