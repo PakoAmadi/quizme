@@ -188,6 +188,7 @@ One migration per area:
 | `006_attempts.sql` | `attempts`, `attempt_answers` |
 | `007_word_progress.sql` | `word_progress` (spaced repetition) |
 | `008_llm_generation.sql` | `llm_providers`, `generation_jobs`; adds `generation_job_id` to `questions` and `words` |
+| `009_integrity_and_review.sql` | No new tables: topic-type FKs, review attempts, one open attempt, job lease |
 
 Rules the database enforces itself:
 
@@ -195,10 +196,17 @@ Rules the database enforces itself:
 - A vocabulary topic has `source_lang` and `target_lang`; a quiz topic has neither.
 - Sibling topics have different titles (case-insensitive). At most one LLM provider is the default.
 - An attempt answer refers to exactly one of `question_id` / `word_id`.
+- **Content sits in a topic of the right type:** questions in `quiz` topics, words in `vocabulary` topics, and a generation job's `kind` matches its topic. This is a composite FK `(topic_id, topic_type) -> topics (id, type)`, where `topic_type` is a constant column. As a result, a topic that has content cannot change its type.
+- A user has at most one unfinished attempt per test, and at most one unfinished review per vocabulary topic (or for "all vocabularies").
+- A generation job is `running` exactly when it holds a lease (`locked_until`).
 
-Rules that need other rows (questions only in quiz topics, no cycles in the topic tree, a vocabulary test only on a vocabulary topic) are checked in the application.
+Rules that need other rows (no cycles in the topic tree, a vocabulary test only on a vocabulary topic) are checked in the application.
 
 **Attempts.** When an attempt starts, the server chooses its items and stores them as unanswered `attempt_answers` rows. Each row's `snapshot` keeps the item exactly as shown, including option order, so history stays correct after a question is edited. `selected` is the position (1–4) of the chosen option in that snapshot. The correct position is never sent to the client before the answer.
+
+An attempt has a `kind`: `test` (an attempt at a test, `test_id` set) or `review` (spaced-repetition review of due words, no test; `topic_id` limits it to one vocabulary topic, `NULL` means all of them). Starting a test that already has an open attempt should resume that attempt, or close it first if its deadline has passed.
+
+**Generation jobs.** A worker takes a `queued` job, or a `running` one whose lease has expired (its worker died), with `FOR UPDATE SKIP LOCKED`; sets `status = 'running'`, `locked_until = now() + 5 min` and increments `tries`; and extends the lease while it works. The exact queries are in the comment in `009_integrity_and_review.sql`.
 
 ### Validation
 
