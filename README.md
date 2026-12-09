@@ -110,6 +110,26 @@ Only `apps/api/src/infrastructure/config/config.ts` reads `process.env`; a test 
 | POST | `/api/auth/logout` | CSRF |
 | GET | `/api/auth/me` | Session |
 
+### Catalog (in progress)
+
+Users see published content only. Anything else answers 404, so the API does not reveal that it exists.
+
+| Method | Path | Protection | Returns |
+|---|---|---|---|
+| GET | `/api/topics` | Session | The whole topic tree as a flat list |
+| GET | `/api/topics/:id` | Session | The topic, its path from the root, its children and published tests |
+| GET | `/api/vocabularies/:id` | Session | A vocabulary topic: language pair, word count, how many words are due for review |
+| GET | `/api/vocabularies/:id/words` | Session | Published words with the user's progress in both directions (`null` = not studied yet) |
+| GET | `/api/tests/:id` | Session | A published test with the user's best and last score and open attempt |
+
+A vocabulary is a topic with `type = 'vocabulary'` (same id). `/api/vocabularies/:id` looks it up with `WHERE id = $1 AND type = 'vocabulary'`, so a quiz topic is simply not a vocabulary: 404 `VOCABULARY_NOT_FOUND`, the same as a missing id. An empty vocabulary returns `200` with an empty list.
+
+| Code | Status | When |
+|---|---|---|
+| `TOPIC_NOT_FOUND` | 404 | No such topic |
+| `VOCABULARY_NOT_FOUND` | 404 | No such topic, or the topic is not a vocabulary |
+| `TEST_NOT_FOUND` | 404 | No such test, or it is not published |
+
 Errors always have the same shape:
 
 ```json

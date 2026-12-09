@@ -1,4 +1,4 @@
-import { LoginInput, RegisterInput } from '@app/shared';
+import { LoginInput, RegisterInput, IdParams } from '@app/shared';
 import type { AuthUser } from '../../application/auth/ports.ts';
 import type { AuthController } from './controllers/authController.ts';
 import { pipe } from './pipe.ts';
@@ -8,9 +8,11 @@ import { csrfStage } from './stages/csrf.ts';
 import { rateLimit } from './stages/rateLimit.ts';
 import { validateBody } from './stages/validateBody.ts';
 import type { Stage } from './types.ts';
+import type {TopicsController} from "./controllers/topicsController.ts";
+import {validateParams} from "./stages/validateParams.ts";
 
 interface Deps {
-  controllers: { auth: AuthController };
+  controllers: { auth: AuthController, topic: TopicsController };
   authStage: Stage<object, { user: AuthUser }>;
 }
 
@@ -23,6 +25,7 @@ const MINUTE = 60_000;
  */
 export const createRoutes = ({ controllers: c, authStage }: Deps): Router => {
   const router = new Router();
+  const idParams = validateParams(IdParams);
 
   // Built outside pipe(): generic calls inside it confuse TypeScript's inference
   const registerBody = validateBody(RegisterInput);
@@ -40,7 +43,12 @@ export const createRoutes = ({ controllers: c, authStage }: Deps): Router => {
   router.get('/api/auth/me', pipe(authStage, c.auth.me));
 
   // user catalog
-  router.get('/api/topics', pipe(authStage))
+  router.get('/api/topics', pipe(authStage, c.topic.list));
+  router.get('/api/topics/:id', pipe(authStage, idParams, c.topic.topicById));
+  //router.get('/api/vocabularies/:id', pipe(authStage, idParams, c.topic.vovalbularyById));
+
+  //tests
+  //router.get('/api/tests/:id', pipe(authStage))
 
   return router;
 };
