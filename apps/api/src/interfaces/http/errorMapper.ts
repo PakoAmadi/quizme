@@ -5,6 +5,8 @@ import { HttpError } from './errors.ts';
 const STATUS_BY_DOMAIN_ERROR = new Map<unknown, number>([
   [E.InvalidCredentialsError, 401],
   [E.UserNotFoundError, 404],
+  [E.TopicNotFoundError, 404],
+  [E.TestNotFoundError, 404],
   [E.EmailAlreadyTakenError, 409],
 ]);
 

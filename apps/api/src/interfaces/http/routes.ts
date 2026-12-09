@@ -39,5 +39,8 @@ export const createRoutes = ({ controllers: c, authStage }: Deps): Router => {
   router.post('/api/auth/logout', pipe(csrfStage, c.auth.logout));
   router.get('/api/auth/me', pipe(authStage, c.auth.me));
 
+  // user catalog
+  router.get('/api/topics', pipe(authStage))
+
   return router;
 };

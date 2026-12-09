@@ -23,6 +23,7 @@ export class DomainError extends Error {
 
 export class EmailAlreadyTakenError extends DomainError {
   static override code = 'EMAIL_TAKEN';
+
   constructor(message = 'User with this email already exists') {
     super(message);
   }
@@ -31,6 +32,7 @@ export class EmailAlreadyTakenError extends DomainError {
 // Deliberately does not say whether the email or the password was wrong
 export class InvalidCredentialsError extends DomainError {
   static override code = 'INVALID_CREDENTIALS';
+
   constructor(message = 'Wrong email or password') {
     super(message);
   }
@@ -38,7 +40,28 @@ export class InvalidCredentialsError extends DomainError {
 
 export class UserNotFoundError extends DomainError {
   static override code = 'USER_NOT_FOUND';
+
   constructor(message = 'User not found') {
+    super(message);
+  }
+}
+
+// ---------- topics ----------
+
+export class TopicNotFoundError extends DomainError {
+  static override code = 'TOPIC_NOT_FOUND';
+
+  constructor(message = 'Topic not found') {
+    super(message);
+  }
+}
+
+// ---------- tests ----------
+
+export class TestNotFoundError extends DomainError {
+  static override code = 'TEST_NOT_FOUND';
+
+  constructor(message = 'Test not found') {
     super(message);
   }
 }

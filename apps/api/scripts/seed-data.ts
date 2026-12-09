@@ -1,6 +1,8 @@
 // Development data for `npm run seed`. Small on purpose: enough to click through
 // every feature and see non-empty statistics. Content is in Russian, like the UI.
 
+import type { TestSettings } from '@app/shared';
+
 /** Seed accounts. Development only: the seed script refuses to run in production. */
 export const SEED_USERS = [
   { key: 'admin', name: 'Admin', email: 'admin@quizme.test', password: 'admin-pass-123', role: 'admin' },
@@ -8,22 +10,6 @@ export const SEED_USERS = [
 ] as const;
 export type UserKey = (typeof SEED_USERS)[number]['key'];
 
-/**
- * Provisional shape of tests.settings. The Zod schema in @app/shared
- * (next step) will make it official.
- */
-export interface TestSettings {
-  selection:
-    | { mode: 'fixed' }
-    | { mode: 'random'; count: number; includeSubtopics: boolean }
-    | { mode: 'mixed'; randomCount: number; includeSubtopics: boolean };
-  showAnswer: 'after_each' | 'at_end';
-  timeLimitSec: number | null;
-  shuffleQuestions: boolean;
-  shuffleOptions: boolean;
-  /** Vocabulary tests only. */
-  direction?: 'forward' | 'backward' | 'both';
-}
 
 export interface SeedTopic {
   key: string;
