@@ -118,7 +118,7 @@ Users see published content only. Anything else answers 404, so the API does not
 |---|---|---|---|
 | GET | `/api/topics` | Session | The whole topic tree as a flat list |
 | GET | `/api/topics/:id` | Session | The topic, its path from the root, its children and published tests |
-| GET | `/api/vocabularies/:id` | Session | A vocabulary topic: language pair, word count, how many words are due for review |
+| GET | `/api/vocabularies/:id` | Session | A vocabulary topic with its language pair, the published word count and the user's Leitner progress per direction (new, due, boxes 1..5), vocabulary subtopics included |
 | GET | `/api/vocabularies/:id/words` | Session | Published words with the user's progress in both directions (`null` = not studied yet) |
 | GET | `/api/tests/:id` | Session | A published test with the user's best and last score and open attempt |
 

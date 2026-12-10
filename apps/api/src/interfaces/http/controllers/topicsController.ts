@@ -18,9 +18,10 @@ export const makeTopicsController = (catalog: CatalogUseCases) => {
     sendJson(res, 200, await catalog.getTest(params.id, user.id));
   };
 
+  /** GET /api/vocabularies/:id: the vocabulary, its word count and the user's progress. 404 for a quiz topic. */
   const vocabularyById: Stage<{ user: AuthUser, params: {id: number} }> = async (_req, res, _route, { params, user}) => {
-    sendJson(res, 200, await catalog.getVocabulary(params.id, user.id))
-  }
+    sendJson(res, 200, await catalog.getVocabulary(params.id, user.id));
+  };
 
   return { list, topicById, testById, vocabularyById };
 };

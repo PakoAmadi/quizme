@@ -1,5 +1,6 @@
 import type { TestUserSummary } from '../attempts/ports.ts';
 import type { TestRecord } from '../tests/ports.ts';
+import type { VocabularyProgressRecord } from '../vocabulary/ports.ts';
 
 export type TopicType = 'quiz' | 'vocabulary';
 
@@ -31,28 +32,17 @@ export interface VocabularyRecord {
   targetLang: string;
 }
 
-export interface DirectionProgress {
-  new: number;
-  due: number;
-  boxes: number[];
-}
-
-export interface VocabularyProgressRecord {
-  forward: DirectionProgress,
-  backward: DirectionProgress,
-  nextReviewAt: Date | null
-}
-
 /** One step of the path from the root to a topic. */
 export interface TopicCrumb {
   id: number;
   title: string;
 }
 
+/** The vocabulary page: the topic, its published word count and the user's progress. */
 export interface VocabularyDetails {
-  vocabulary: VocabularyRecord,
-  words: number,
-  progress: VocabularyProgressRecord
+  vocabulary: VocabularyRecord;
+  words: number;
+  progress: VocabularyProgressRecord;
 }
 
 export interface TopicDetails {

@@ -15,6 +15,7 @@ import {PgTopicsRepository} from "./infrastructure/db/repositories/PgTopicsRepos
 import {PgTestRepository} from "./infrastructure/db/repositories/PgTestRepository.ts";
 import {PgAttemptRepository} from "./infrastructure/db/repositories/PgAttemptRepository.ts";
 import {makeTopicsController} from "./interfaces/http/controllers/topicsController.ts";
+import {PgWordProgressRepository} from "./infrastructure/db/repositories/PgWordProgressRepository.ts";
 
 export const createContainer = ({ db, config }: { db: Database; config: AppConfig }) => {
   // ---- infrastructure ----
@@ -24,10 +25,11 @@ export const createContainer = ({ db, config }: { db: Database; config: AppConfi
   const topics = new PgTopicsRepository(db);
   const tests = new PgTestRepository(db);
   const attempts = new PgAttemptRepository(db);
+  const wordProgress = new PgWordProgressRepository(db);
 
   // ---- application ----
   const auth = makeAuthUseCases({ users, passwords, sessions });
-  const catalog = makeCatalogUseCases({topics, tests, attempts})
+  const catalog = makeCatalogUseCases({topics, tests, attempts, wordProgress});
 
   // ---- interfaces ----
   const { cookieName, secureCookies } = config.session;

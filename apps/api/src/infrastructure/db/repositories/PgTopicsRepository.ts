@@ -1,5 +1,4 @@
 import type {
-    DirectionProgress,
     TopicCrumb,
     TopicRecord,
     TopicsRepository,
@@ -24,10 +23,10 @@ interface TopicRow {
 
 interface VocabularyRow {
     id: number;
-    parent_id: number | null,
+    parent_id: number | null;
     title: string;
     description: string | null;
-    source_lang: string;
+    source_lang: string; // NOT NULL for vocabulary topics (CHECK topics_langs_match_type)
     target_lang: string;
 }
 
@@ -51,7 +50,7 @@ const toVocabularyRecord = (row: VocabularyRow): VocabularyRecord => ({
     description: row.description,
     sourceLang: row.source_lang,
     targetLang: row.target_lang,
-})
+});
 
 const SELECT_TOPICS = `SELECT t.id, t.parent_id, t.title, t.description, t.type,
                t.source_lang, t.target_lang, t.position,

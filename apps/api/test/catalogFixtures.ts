@@ -2,6 +2,7 @@ import type { TestSettings } from '@app/shared';
 import type { AttemptRepository, TestUserSummary } from '../src/application/attempts/ports.ts';
 import type { TopicCrumb, TopicRecord, TopicsRepository } from '../src/application/catalog/topics.ts';
 import type { TestRecord, TestRepository } from '../src/application/tests/ports.ts';
+import type { VocabularyUserSummary, WordProgressRepository } from '../src/application/vocabulary/ports.ts';
 
 export const settings = (overrides: Partial<TestSettings> = {}): TestSettings => ({
   selection: { mode: 'fixed' },
@@ -34,6 +35,14 @@ export const testRecord = (overrides: Partial<TestRecord> & Pick<TestRecord, 'id
 
 export const EMPTY_SUMMARY: TestUserSummary = { bestScore: null, lastScore: null, attemptsCount: 0, openAttemptId: null };
 
+/** Nothing studied yet; `words` published words. */
+export const emptyVocabularySummary = (words = 0): VocabularyUserSummary => ({
+  words,
+  forward: { new: words, due: 0, boxes: [0, 0, 0, 0, 0] },
+  backward: { new: words, due: 0, boxes: [0, 0, 0, 0, 0] },
+  nextReviewAt: null,
+});
+
 /**
  * In-memory repositories for the catalog. Topics form a tree through parentId;
  * `tests` holds only published tests (what the Pg repository would return).
@@ -43,6 +52,7 @@ export const fakeCatalogRepos = ({
   topics = [] as TopicRecord[],
   tests = [] as TestRecord[],
   summaries = new Map<string, TestUserSummary>(), // key: `${userId}:${testId}`
+  vocabularySummaries = new Map<string, VocabularyUserSummary>(), // key: `${userId}:${topicId}`
 } = {}) => {
   const calls: string[] = [];
   const byId = (id: number) => topics.find((t) => t.id === id) ?? null;
@@ -68,6 +78,13 @@ export const fakeCatalogRepos = ({
       }
       return path;
     },
+    async findVocabulary(id) {
+      calls.push(`topics.findVocabulary:${id}`);
+      const t = byId(id);
+      if (t?.type !== 'vocabulary' || t.sourceLang === null || t.targetLang === null) return null;
+      const { parentId, title, description, sourceLang, targetLang } = t;
+      return { id, parentId, title, description, sourceLang, targetLang };
+    },
   };
 
   const testsRepo: TestRepository = {
@@ -88,7 +105,14 @@ export const fakeCatalogRepos = ({
     },
   };
 
-  return { topics: topicsRepo, tests: testsRepo, attempts: attemptsRepo, calls };
+  const wordProgressRepo: WordProgressRepository = {
+    async summaryForVocabulary(userId, topicId) {
+      calls.push(`wordProgress.summaryForVocabulary:${userId}:${topicId}`);
+      return vocabularySummaries.get(`${userId}:${topicId}`) ?? emptyVocabularySummary();
+    },
+  };
+
+  return { topics: topicsRepo, tests: testsRepo, attempts: attemptsRepo, wordProgress: wordProgressRepo, calls };
 };
 
 /** A small tree: Programming > JavaScript, plus a vocabulary root. */

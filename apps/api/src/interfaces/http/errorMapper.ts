@@ -7,6 +7,7 @@ const STATUS_BY_DOMAIN_ERROR = new Map<unknown, number>([
   [E.UserNotFoundError, 404],
   [E.TopicNotFoundError, 404],
   [E.TestNotFoundError, 404],
+  [E.VocabularyNotFoundError, 404],
   [E.EmailAlreadyTakenError, 409],
 ]);
 

@@ -1,16 +1,18 @@
 import {TestNotFoundError, TopicNotFoundError, VocabularyNotFoundError} from '../../domain/errors.ts';
 import type { AttemptRepository } from '../attempts/ports.ts';
 import { questionCountOf, type TestRepository } from '../tests/ports.ts';
-import type { TestDetails, TopicDetails, TopicRecord, TopicsRepository } from './topics.ts';
+import type { WordProgressRepository } from '../vocabulary/ports.ts';
+import type { TestDetails, TopicDetails, TopicRecord, TopicsRepository, VocabularyDetails } from './topics.ts';
 
 interface Deps {
   topics: TopicsRepository;
   tests: TestRepository;
   attempts: AttemptRepository;
+  wordProgress: WordProgressRepository;
 }
 
-/** What a signed-in user browses: the topic tree, a topic page, a test page. */
-export const makeCatalogUseCases = ({ topics, tests, attempts }: Deps) => ({
+/** What a signed-in user browses: the topic tree, a topic page, a test page, a vocabulary page. */
+export const makeCatalogUseCases = ({ topics, tests, attempts, wordProgress }: Deps) => ({
   async listTopics(): Promise<TopicRecord[]> {
     return topics.list();
   },
@@ -33,13 +35,12 @@ export const makeCatalogUseCases = ({ topics, tests, attempts }: Deps) => ({
     return { ...test, ...summary, questionCount: questionCountOf(test) };
   },
 
-  async getVocabulary(topicId: number, userId: number) {
-    const vocabulary = topics.findVocabulary(topicId);
+  async getVocabulary(topicId: number, userId: number): Promise<VocabularyDetails> {
+    const vocabulary = await topics.findVocabulary(topicId);
     if (!vocabulary) throw new VocabularyNotFoundError();
-
-  }
-
-
+    const { words, ...progress } = await wordProgress.summaryForVocabulary(userId, topicId);
+    return { vocabulary, words, progress };
+  },
 });
 
 export type CatalogUseCases = ReturnType<typeof makeCatalogUseCases>;

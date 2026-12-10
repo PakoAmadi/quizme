@@ -8,7 +8,7 @@ import { makeTopicsController } from '../src/interfaces/http/controllers/topicsC
 import { RouterDispatcher } from '../src/interfaces/http/router/RouterDispatcher.ts';
 import { createRoutes } from '../src/interfaces/http/routes.ts';
 import { makeAuthStage, sessionCookieStrategy } from '../src/interfaces/http/stages/authStage.ts';
-import { SAMPLE_TESTS, SAMPLE_TOPICS, fakeCatalogRepos } from './catalogFixtures.ts';
+import { SAMPLE_TESTS, SAMPLE_TOPICS, emptyVocabularySummary, fakeCatalogRepos } from './catalogFixtures.ts';
 import { mockReq, mockRes } from './helpers.ts';
 
 /**
@@ -20,7 +20,11 @@ const setup = () => {
   const sessions = { findUser: async (token: string) => (token === 'good' ? user : null) };
   const authStage = makeAuthStage([sessionCookieStrategy({ sessions, cookieName: 'sid' })]);
 
-  const repos = fakeCatalogRepos({ topics: SAMPLE_TOPICS, tests: SAMPLE_TESTS });
+  const repos = fakeCatalogRepos({
+    topics: SAMPLE_TOPICS,
+    tests: SAMPLE_TESTS,
+    vocabularySummaries: new Map([['7:4', emptyVocabularySummary(3)]]),
+  });
   const controllers = {
     // auth handlers are not called in these tests
     auth: makeAuthController({} as AuthUseCases, { cookieName: 'sid', secure: false }),
@@ -108,7 +112,45 @@ test.todo('GET /api/tests/:id: 200 with the test, questionCount and the user sum
 test.todo('GET /api/tests/:id: 404 TEST_NOT_FOUND for a missing, draft or archived test');
 test.todo('GET /api/tests/:id: 400 for a malformed id, 401 without a session');
 test.todo('GET /api/tests/:id: the summary is for the signed-in user only, not for others');
-test.todo('GET /api/vocabularies/:id: 200 with the language pair, word count and due count');
-test.todo('GET /api/vocabularies/:id: 404 VOCABULARY_NOT_FOUND for a quiz topic and for a missing id');
 test.todo('GET /api/vocabularies/:id/words: published words only, progress in both directions, null when not studied');
 test.todo('GET /api/vocabularies/:id/words: an empty vocabulary gives 200 with an empty list');
+
+test('GET /api/vocabularies/:id', async (t) => {
+  await t.test('200: the vocabulary, the word count and the progress of the signed-in user', async () => {
+    const { request, calls } = setup();
+    const res = await request('GET', '/api/vocabularies/4');
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(Object.keys(res.body).sort(), ['progress', 'vocabulary', 'words']);
+    assert.deepEqual(res.body.vocabulary, {
+      id: 4,
+      parentId: null,
+      title: 'English',
+      description: null,
+      sourceLang: 'en',
+      targetLang: 'ru',
+    });
+    assert.equal(res.body.words, 3);
+    assert.deepEqual(res.body.progress.forward, { new: 3, due: 0, boxes: [0, 0, 0, 0, 0] });
+    assert.equal(res.body.progress.nextReviewAt, null);
+    assert.ok(calls.includes('wordProgress.summaryForVocabulary:7:4'), 'progress of the session user');
+  });
+
+  for (const [what, id] of [
+    ['a quiz topic', 2],
+    ['a missing id', 999],
+  ] as const) {
+    await t.test(`404 VOCABULARY_NOT_FOUND for ${what}`, async () => {
+      const { request } = setup();
+      const res = await request('GET', `/api/vocabularies/${id}`);
+      assert.equal(res.statusCode, 404);
+      assert.equal(res.body.code, 'VOCABULARY_NOT_FOUND');
+    });
+  }
+
+  await t.test('400 for a malformed id, 401 without a session', async () => {
+    const { request, calls } = setup();
+    assert.equal((await request('GET', '/api/vocabularies/abc')).statusCode, 400);
+    assert.equal((await request('GET', '/api/vocabularies/4', { signedIn: false })).statusCode, 401);
+    assert.deepEqual(calls, []);
+  });
+});

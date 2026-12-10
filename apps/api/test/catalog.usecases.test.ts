@@ -2,8 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeCatalogUseCases } from '../src/application/catalog/catalogUseCases.ts';
 import { questionCountOf } from '../src/application/tests/ports.ts';
-import { TestNotFoundError, TopicNotFoundError } from '../src/domain/errors.ts';
-import { EMPTY_SUMMARY, SAMPLE_TESTS, SAMPLE_TOPICS, fakeCatalogRepos, settings, testRecord } from './catalogFixtures.ts';
+import { TestNotFoundError, TopicNotFoundError, VocabularyNotFoundError } from '../src/domain/errors.ts';
+import {
+  EMPTY_SUMMARY,
+  SAMPLE_TESTS,
+  SAMPLE_TOPICS,
+  emptyVocabularySummary,
+  fakeCatalogRepos,
+  settings,
+  testRecord,
+} from './catalogFixtures.ts';
 
 const setup = (opts: Parameters<typeof fakeCatalogRepos>[0] = {}) => {
   const repos = fakeCatalogRepos({ topics: SAMPLE_TOPICS, tests: SAMPLE_TESTS, ...opts });
@@ -107,4 +115,42 @@ test('catalog: getTest', async (t) => {
     await assert.rejects(catalog.getTest(999, 7), TestNotFoundError);
     assert.ok(!calls.some((c) => c.startsWith('attempts.')));
   });
+});
+
+test('catalog: getVocabulary', async (t) => {
+  await t.test('the vocabulary, its word count and the progress of this user', async () => {
+    const summary = {
+      words: 3,
+      forward: { new: 1, due: 1, boxes: [1, 1, 0, 0, 0] },
+      backward: { new: 3, due: 0, boxes: [0, 0, 0, 0, 0] },
+      nextReviewAt: new Date('2026-12-11T09:00:00Z'),
+    };
+    const { catalog, calls } = setup({ vocabularySummaries: new Map([['7:4', summary]]) });
+
+    assert.deepEqual(await catalog.getVocabulary(4, 7), {
+      vocabulary: { id: 4, parentId: null, title: 'English', description: null, sourceLang: 'en', targetLang: 'ru' },
+      words: 3,
+      progress: { forward: summary.forward, backward: summary.backward, nextReviewAt: summary.nextReviewAt },
+    });
+    assert.deepEqual(calls, ['topics.findVocabulary:4', 'wordProgress.summaryForVocabulary:7:4']);
+  });
+
+  await t.test('nothing studied yet: every word is new', async () => {
+    const { catalog } = setup({ vocabularySummaries: new Map([['7:4', emptyVocabularySummary(5)]]) });
+    const { words, progress } = await catalog.getVocabulary(4, 7);
+    assert.equal(words, 5);
+    assert.deepEqual(progress.forward, { new: 5, due: 0, boxes: [0, 0, 0, 0, 0] });
+    assert.equal(progress.nextReviewAt, null);
+  });
+
+  for (const [what, id] of [
+    ['a quiz topic', 2],
+    ['an unknown id', 999],
+  ] as const) {
+    await t.test(`${what}: VocabularyNotFoundError, nothing else is queried`, async () => {
+      const { catalog, calls } = setup();
+      await assert.rejects(catalog.getVocabulary(id, 7), VocabularyNotFoundError);
+      assert.deepEqual(calls, [`topics.findVocabulary:${id}`]);
+    });
+  }
 });

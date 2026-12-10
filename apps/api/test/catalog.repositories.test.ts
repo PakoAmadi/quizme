@@ -4,6 +4,7 @@ import type { QueryExecutor } from '../src/infrastructure/db/db.ts';
 import { PgAttemptRepository } from '../src/infrastructure/db/repositories/PgAttemptRepository.ts';
 import { PgTestRepository } from '../src/infrastructure/db/repositories/PgTestRepository.ts';
 import { PgTopicsRepository } from '../src/infrastructure/db/repositories/PgTopicsRepository.ts';
+import { PgWordProgressRepository } from '../src/infrastructure/db/repositories/PgWordProgressRepository.ts';
 
 /**
  * Row mapping only: a fake executor returns the rows Postgres would return.
@@ -130,5 +131,68 @@ test('PgTopicsRepository', async (t) => {
     const { db, queries } = fakeDb([]);
     await new PgTopicsRepository(db).list();
     assert.equal(queries[0]!.text.match(/status = 'published'/g)?.length, 3); // questions, words, tests
+  });
+
+  await t.test('findVocabulary maps the language pair, asks for vocabulary topics only', async () => {
+    const { db, queries } = fakeDb([
+      { id: 4, parent_id: null, title: 'English', description: 'Words', source_lang: 'en', target_lang: 'ru' },
+    ]);
+    assert.deepEqual(await new PgTopicsRepository(db).findVocabulary(4), {
+      id: 4,
+      parentId: null,
+      title: 'English',
+      description: 'Words',
+      sourceLang: 'en',
+      targetLang: 'ru',
+    });
+    assert.deepEqual(queries[0]!.params, [4]);
+    assert.match(queries[0]!.text, /type = 'vocabulary'/);
+  });
+
+  await t.test('findVocabulary: null when there is no row (missing or a quiz topic)', async () => {
+    const { db } = fakeDb([]);
+    assert.equal(await new PgTopicsRepository(db).findVocabulary(2), null);
+  });
+});
+
+test('PgWordProgressRepository.summaryForVocabulary', async (t) => {
+  const dirRow = (direction: string, extra: object) => ({
+    direction,
+    words: 10,
+    studied: 0,
+    due: 0,
+    boxes: [0, 0, 0, 0, 0],
+    next_review_at: null,
+    ...extra,
+  });
+
+  await t.test('one row per direction becomes one object; new = words - studied', async () => {
+    const { db, queries } = fakeDb([
+      dirRow('backward', { studied: 2, boxes: [2, 0, 0, 0, 0], next_review_at: new Date('2026-12-12T00:00:00Z') }),
+      dirRow('forward', { studied: 4, due: 1, boxes: [1, 2, 1, 0, 0], next_review_at: new Date('2026-12-11T00:00:00Z') }),
+    ]);
+    assert.deepEqual(await new PgWordProgressRepository(db).summaryForVocabulary(7, 4), {
+      words: 10,
+      forward: { new: 6, due: 1, boxes: [1, 2, 1, 0, 0] },
+      backward: { new: 8, due: 0, boxes: [2, 0, 0, 0, 0] },
+      nextReviewAt: new Date('2026-12-11T00:00:00Z'), // the earlier of the two directions
+    });
+    assert.deepEqual(queries[0]!.params, [7, 4]);
+    assert.match(queries[0]!.text, /type = 'vocabulary'/);
+    assert.match(queries[0]!.text, /status = 'published'/);
+  });
+
+  await t.test('nextReviewAt: one direction scheduled, the other not', async () => {
+    const at = new Date('2026-12-20T00:00:00Z');
+    const { db } = fakeDb([dirRow('forward', {}), dirRow('backward', { studied: 1, next_review_at: at })]);
+    assert.equal((await new PgWordProgressRepository(db).summaryForVocabulary(7, 4)).nextReviewAt, at);
+  });
+
+  await t.test('nothing studied: every word is new, nextReviewAt is null', async () => {
+    const { db } = fakeDb([dirRow('forward', {}), dirRow('backward', {})]);
+    const summary = await new PgWordProgressRepository(db).summaryForVocabulary(7, 4);
+    assert.equal(summary.forward.new, 10);
+    assert.equal(summary.backward.new, 10);
+    assert.equal(summary.nextReviewAt, null);
   });
 });
