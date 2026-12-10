@@ -22,10 +22,37 @@ export interface TopicRecord {
   };
 }
 
+export interface VocabularyRecord {
+  id: number;
+  parentId: number | null;
+  title: string;
+  description: string | null;
+  sourceLang: string;
+  targetLang: string;
+}
+
+export interface DirectionProgress {
+  new: number;
+  due: number;
+  boxes: number[];
+}
+
+export interface VocabularyProgressRecord {
+  forward: DirectionProgress,
+  backward: DirectionProgress,
+  nextReviewAt: Date | null
+}
+
 /** One step of the path from the root to a topic. */
 export interface TopicCrumb {
   id: number;
   title: string;
+}
+
+export interface VocabularyDetails {
+  vocabulary: VocabularyRecord,
+  words: number,
+  progress: VocabularyProgressRecord
 }
 
 export interface TopicDetails {
@@ -52,4 +79,7 @@ export interface TopicsRepository {
 
   /** From the root down to the topic itself (inclusive); empty if the topic does not exist. */
   findPath(id: number): Promise<TopicCrumb[]>;
+
+  /** A vocabulary topic, or null when there is none or the topic is a quiz. */
+  findVocabulary(id: number): Promise<VocabularyRecord | null>;
 }

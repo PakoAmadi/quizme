@@ -14,7 +14,15 @@ export const makeTopicsController = (catalog: CatalogUseCases) => {
     sendJson(res, 200, await catalog.getTopic(params.id));
   };
 
-  return { list, topicById };
+  const testById: Stage<{ user: AuthUser, params: {id: number} }> = async (_req, res, _route, { params, user}) => {
+    sendJson(res, 200, await catalog.getTest(params.id, user.id));
+  };
+
+  const vocabularyById: Stage<{ user: AuthUser, params: {id: number} }> = async (_req, res, _route, { params, user}) => {
+    sendJson(res, 200, await catalog.getVocabulary(params.id, user.id))
+  }
+
+  return { list, topicById, testById, vocabularyById };
 };
 
 export type TopicsController = ReturnType<typeof makeTopicsController>;

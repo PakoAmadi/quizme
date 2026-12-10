@@ -48,7 +48,9 @@ export const createRoutes = ({ controllers: c, authStage }: Deps): Router => {
   //router.get('/api/vocabularies/:id', pipe(authStage, idParams, c.topic.vovalbularyById));
 
   //tests
-  //router.get('/api/tests/:id', pipe(authStage))
+  router.get('/api/tests/:id', pipe(authStage, idParams, c.topic.testById))
+  router.get('/api/vocabularies/:id', pipe(authStage, idParams, c.topic.vocabularyById))
+
 
   return router;
 };

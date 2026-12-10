@@ -65,3 +65,11 @@ export class TestNotFoundError extends DomainError {
     super(message);
   }
 }
+
+export class VocabularyNotFoundError extends DomainError {
+  static override code = 'VOCABULARY_NOT_FOUND';
+
+  constructor(message = 'Vocabulary not found') {
+    super(message);
+  }
+}

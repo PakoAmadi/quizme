@@ -1,4 +1,11 @@
-import type {TopicCrumb, TopicRecord, TopicsRepository, TopicType} from "../../../application/catalog/topics.js";
+import type {
+    DirectionProgress,
+    TopicCrumb,
+    TopicRecord,
+    TopicsRepository,
+    TopicType,
+    VocabularyRecord
+} from "../../../application/catalog/topics.js";
 import type {QueryExecutor} from "../db.js";
 
 interface TopicRow {
@@ -15,6 +22,15 @@ interface TopicRow {
     test_count: number;
 }
 
+interface VocabularyRow {
+    id: number;
+    parent_id: number | null,
+    title: string;
+    description: string | null;
+    source_lang: string;
+    target_lang: string;
+}
+
 
 const toRecord = (row: TopicRow): TopicRecord => ({
     id: row.id,
@@ -27,6 +43,15 @@ const toRecord = (row: TopicRow): TopicRecord => ({
     position: row.position,
     counts: { questions: row.question_count, words: row.word_count, tests: row.test_count },
 });
+
+const toVocabularyRecord = (row: VocabularyRow): VocabularyRecord => ({
+    id: row.id,
+    parentId: row.parent_id,
+    title: row.title,
+    description: row.description,
+    sourceLang: row.source_lang,
+    targetLang: row.target_lang,
+})
 
 const SELECT_TOPICS = `SELECT t.id, t.parent_id, t.title, t.description, t.type,
                t.source_lang, t.target_lang, t.position,
@@ -85,5 +110,15 @@ export class PgTopicsRepository implements TopicsRepository {
 
         return rows.map(toRecord);
     }
+
+    async findVocabulary(id: number): Promise<VocabularyRecord | null> {
+        const {rows} = await this.#db.query<VocabularyRow>(
+          `SELECT id, parent_id, title, description, source_lang, target_lang
+              FROM topics
+             WHERE id = $1 AND type = 'vocabulary'`, [id]);
+
+        return rows[0] ? toVocabularyRecord(rows[0]) : null;
+    }
+
 }
 

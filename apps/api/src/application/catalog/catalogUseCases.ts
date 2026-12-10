@@ -1,4 +1,4 @@
-import { TestNotFoundError, TopicNotFoundError } from '../../domain/errors.ts';
+import {TestNotFoundError, TopicNotFoundError, VocabularyNotFoundError} from '../../domain/errors.ts';
 import type { AttemptRepository } from '../attempts/ports.ts';
 import { questionCountOf, type TestRepository } from '../tests/ports.ts';
 import type { TestDetails, TopicDetails, TopicRecord, TopicsRepository } from './topics.ts';
@@ -32,6 +32,14 @@ export const makeCatalogUseCases = ({ topics, tests, attempts }: Deps) => ({
     const summary = await attempts.summaryForTest(userId, id);
     return { ...test, ...summary, questionCount: questionCountOf(test) };
   },
+
+  async getVocabulary(topicId: number, userId: number) {
+    const vocabulary = topics.findVocabulary(topicId);
+    if (!vocabulary) throw new VocabularyNotFoundError();
+
+  }
+
+
 });
 
 export type CatalogUseCases = ReturnType<typeof makeCatalogUseCases>;
