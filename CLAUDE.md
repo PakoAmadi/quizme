@@ -1,6 +1,6 @@
 # quizme — context for Claude
 
-How to run the project, commands, env, API and code conventions are in [README.md](README.md). Read it first. This file records **decisions and their reasons**, the product requirements, and what comes next. Postponed work is in [docs/todo.md](docs/todo.md).
+How to run the project, commands, env, API and code conventions are in [README.md](README.md). Read it first. This file records **decisions and their reasons**, the product requirements, and what comes next. Postponed work is in [docs/todo.md](docs/todo.md). The discussions behind the decisions are exported in [docs/chat-log-design.md](docs/chat-log-design.md) (design session on the Mac, 2026-11-21 → 2026-12-13) and [docs/chat-log.md](docs/chat-log.md) (review session on the other machine, 2026-11-26 → 2026-12-10).
 
 ## Working with the user
 
