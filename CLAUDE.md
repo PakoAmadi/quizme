@@ -1,28 +1,42 @@
 # quizme — context for Claude
 
-How to run the project, commands, env, API and code conventions are in [README.md](README.md). Read it first. This file records **decisions and their reasons**, the product requirements, and what comes next.
+How to run the project, commands, env, API and code conventions are in [README.md](README.md). Read it first. This file records **decisions and their reasons**, the product requirements, and what comes next. Postponed work is in [docs/todo.md](docs/todo.md).
 
 ## Working with the user
 
 - The user writes in Russian; answer in Russian. Code, comments, commit messages and docs are in English.
 - **Never commit or push without an explicit request.** Leave changes in the working tree and suggest a commit message instead.
-- Discuss design before writing large pieces of code; the user wants to understand and agree on the approach.
+- Discuss design before writing large pieces of code; the user wants to understand and agree on the approach. Don't start the next step without the user ("не делай без меня").
+- **The user writes the API code; Claude reviews it** (since 2026-12-10). Claude writes code only when asked ("напиши ты", "допиши", "сгенерируй тесты"). On "проверь": all commits since the last review plus the working tree, typecheck and tests on Node 24, every changed file, findings by priority (bugs/security → architecture → missing tests → style) with `file:line`; new SQL is run against a throwaway Postgres with seed data.
+- **Everything postponed goes to [docs/todo.md](docs/todo.md)** in the same turn it is agreed.
 - The user prefers fixing IDE (WebStorm) warnings properly over suppressing them.
 
 ## Product requirements (agreed)
 
-- **Users:** multi-user with registration. Roles: `admin`, `user` (more may come).
-- **Topics:** nested tree (`parent_id`, recursive CTE).
+- **Users:** multi-user with registration. Having an account is not a role. **Roles are a set of permissions** (a user may have several or none):
+  - `quiz_creator`: creates their own topics, tests, questions and words. Given to every new user (default roles come from config);
+  - `exam_organizer`: runs exams on their own tests. Granted by an admin;
+  - `admin`: implies every other role; manages the public catalog, users and roles; moderates.
+- **Topics:** nested tree (`parent_id`, recursive CTE), in two separate kinds of trees:
+  - **public catalog:** maintained by admins only, visible to everyone;
+  - **"My topics":** each author has their own tree. Private content always stays private: it never moves into the public catalog, and the two kinds of trees never mix.
+- **Sharing:** an author gives registered users (by email) access to one of their topics; access covers the whole subtree. Recipients can take tests and study words, **view only**. **Only the author edits** their content.
+- **Moderation:** an admin cannot edit someone's private topics, only **hide** them. A hidden topic is visible to its author only (marked as hidden).
+- **Exams:** an `exam_organizer` schedules one of their own tests for a list of registered users (by email) within a time window:
+  - each participant gets a personal link (`/exams/:id`) that works only for them, only inside the window, for **one attempt**;
+  - correct answers are shown to participants only after the exam closes;
+  - the organizer sees the results of all participants;
+  - links are delivered by hand for now (email sending is in todo).
 - **Tests (quizzes):** each question has exactly 4 options, exactly 1 correct. An **explanation is required** for every question.
-- **Test configuration** (stored as `settings jsonb`, described by a Zod schema in `@app/shared`):
+- **Test configuration** (stored as `settings jsonb`, described by the `TestSettings` Zod schema in `@app/shared`):
   - question selection: fixed set, random sample from the topic pool, or both;
   - when to show the correct answer: after each question or at the end;
   - optional timer; shuffling of questions and/or options.
 - **Vocabulary** is a special kind of test that runs on the same quiz engine. A word becomes a 4-option question on the fly: the correct translation plus 3 distractors from the same vocabulary. Required:
   - both directions (word → translation, translation → word);
-  - **spaced repetition** (Leitner / SM-2): table `word_progress(user_id, word_id, box/ease, next_review_at)`;
+  - **spaced repetition** (Leitner): table `word_progress(user_id, word_id, direction, box, next_review_at)`;
   - transcription, examples, pronunciation (Web Speech API in the browser).
-- **Adding content**, three ways: admin UI; import from JSON / CSV / Excel (with a preview step before saving); **LLM generation**.
+- **Adding content:** the authoring UI and import from JSON / CSV / Excel (with a preview step before saving). **LLM generation is postponed** (see todo).
 - **Statistics with charts (ECharts):** score over time, progress per topic, hardest questions/words, activity heatmap and streak, average answer time.
 
 ## Technical decisions and why
@@ -31,70 +45,72 @@ How to run the project, commands, env, API and code conventions are in [README.m
 - **Backend: Node 24 + TypeScript without a build step** (native type stripping). `tsc` only type-checks. TypeScript is 7.x.
 - **Own HTTP layer, no framework.** It started as the user's vanilla-JS project (`PakoAmadi/node-vanilla-ecommerce-api`, branch `clean`), ported to TS with the e-commerce domain removed. Keep its clean architecture: domain / application (ports) / infrastructure / interfaces, wired in `container.ts`.
 - **No ORM:** `pg` + plain parameterized SQL; migrations are numbered `.sql` files. Statistics is mostly aggregate SQL, where an ORM would get in the way. Option for later: generate row types from the DB schema (e.g. `kanel`).
-- **Validation: Zod 4** in `@app/shared`. The same schema validates on the backend (`validateBody`) and frontend (Angular signal forms support Standard Schema), and is exported via `z.toJSONSchema()` for LLM structured output.
-- **Auth: server-side sessions now, bearer tokens later.** One backend, so JWT's stateless benefit doesn't matter, while sessions give instant logout/ban. `authStage` takes a list of strategies; `bearerTokenStrategy` and `HmacTokenService` exist but aren't wired in. CSRF uses the double-submit cookie with Angular's default names.
+- **Validation: Zod 4** in `@app/shared`. The same schema validates on the backend (`validateBody`, `validateParams`, `validateQuery`) and frontend (Angular signal forms support Standard Schema).
+- **Auth: server-side sessions.** One backend, so JWT's stateless benefit doesn't matter, while sessions give instant logout/ban. `authStage` takes a list of strategies; `bearerTokenStrategy` and `HmacTokenService` exist but aren't wired in. Personal API tokens for external agents are postponed with LLM generation; when they come, a token's effective rights are its scopes **limited by the owner's current roles**. CSRF uses the double-submit cookie with Angular's default names.
 - **Registration does not log the user in** (user's decision): `POST /auth/register` returns 201 without a session; the client calls `login` next.
 - **`pipe` builds a new ctx per stage** (`ctx = { ...ctx, ...added }`) and stays that way (user's decision). It does not mutate ctx. A benchmark showed spread ≈ `Object.assign` (~0.4 µs per request), no relevant deopts; the larger cost is `await` on sync stages, which is negligible next to DB I/O.
+- **Hidden content answers 404, not 403**, so the API does not reveal that it exists (drafts, other users' private topics, attempts, exams one is not invited to).
+- **Three API areas** (full list in [docs/api-endpoints.md](docs/api-endpoints.md)): `/api` for learning, `/api/studio` for authoring (an author edits their own tree, an admin the public catalog; organizers' exams live here too), `/api/admin` for users, roles and moderation.
+- **Losing a role:** without `quiz_creator` an author's topics stay visible (to them and to recipients) but become read-only; without `exam_organizer` scheduled exams still run, but no new ones can be created.
+- **Import files are parsed in the browser** (SheetJS); the server receives JSON and validates it with the shared Zod schema, so it needs no multipart or xlsx parser.
+- **`timeMs` comes from the client**, capped by the time since the previous answer (or the attempt start). Faking it only fools oneself.
+- **Pipe stage limit (6):** no combined auth stage yet; add one when a route needs a seventh stage (todo).
 - **Frontend:** Angular 22 (standalone, signals, zoneless) + Tailwind 4 + ECharts (`ngx-echarts`). In dev, Angular proxies `/api` to `localhost:3000`; in prod, nginx serves both from one origin, so no CORS and cookies just work.
 
-## LLM integration (designed, not built)
+## Data model
 
-- **Provider-agnostic:** the provider is chosen in settings. Three adapters cover almost everything, using native `fetch` and no SDKs:
-  - `openai-compatible`: OpenAI, OpenRouter, Mistral, Groq, DeepSeek, Ollama, LM Studio;
-  - `anthropic`;
-  - `gemini`.
-- **Layers:** `generation-service` owns the domain (prompts, schemas, dedup). It calls `llm-client.complete({ system, messages, jsonSchema })`, and the client dispatches to an adapter that returns `{ text, usage }`.
-- **Reliability:**
-  - validate every result with the shared Zod schema;
-  - on failure, retry 1–2 times, sending the validation errors back to the model;
-  - pass existing questions in the prompt to avoid duplicates.
-- **Review:** generated items are saved with `status = 'draft'` and an admin reviews them before publishing.
-- **Async:**
-  - `POST /admin/generation-jobs` returns a job id;
-  - a worker processes jobs from a Postgres-table queue (`FOR UPDATE SKIP LOCKED`, no Redis);
-  - the frontend follows progress via SSE or polling.
-- **Tables:**
-  - `llm_providers(adapter, base_url, model, api_key_enc, params, is_default, enabled)`. API keys are encrypted with AES-256-GCM using a master key from env, and are never sent to the frontend.
-  - `generation_jobs(provider_id, kind, topic_id, request, status, error, input_tokens, output_tokens, ...)`.
-- Questions and words get `source` (`manual | import | llm`), `status` (`draft | published | archived`) and `generation_job_id`.
+### Migrations `002`–`009` (applied)
 
-## Data model (migrations `002`–`008`)
-
-The schema is in `db/migrations/`, one file per area (see README → Database for the file list and the rules the DB enforces). Decisions made when writing it (proposed by Claude; the user asked for the migration without settling them, so revisit if they object):
+The schema is in `db/migrations/`, one file per area (see README → Database for the file list and the rules the DB enforces). Decisions:
 
 - **`test_questions(test_id, question_id, position)`** holds the fixed part of a test. Random selection takes published questions from the test's topic, plus subtopics when `includeSubtopics` is set.
-- **Words live directly in a `vocabulary` topic.** The language pair is on the topic (`source_lang`, `target_lang`, BCP 47 codes for the Web Speech API), with no separate `vocabularies` table.
+- **Words live directly in a `vocabulary` topic.** The language pair is on the topic (`source_lang`, `target_lang`, BCP 47 codes for the Web Speech API), with no separate `vocabularies` table. The API still has `/api/vocabularies/:id`: same id, `WHERE type = 'vocabulary'`; counts include vocabulary subtopics.
 - **Spaced repetition is Leitner**, boxes 1..5 with intervals of 1/2/4/8/16 days. Progress is tracked **per direction**: `word_progress` key is `(user_id, word_id, direction)`.
-- **"4 options, 1 correct"** is a deferred constraint trigger, not the partial unique index from the draft. A non-deferrable unique index would break swapping the correct option in one `UPDATE`.
-- **`attempt_answers` uses two real FKs** (`question_id`, `word_id`, exactly one set) instead of the draft's polymorphic `item_type, item_id`, so statistics can join and FKs protect integrity. Rows are created unanswered when the attempt starts; `selected` is a position in `snapshot`.
+- **"4 options, 1 correct"** is a deferred constraint trigger, not a partial unique index. A non-deferrable unique index would break swapping the correct option in one `UPDATE`.
+- **`attempt_answers` uses two real FKs** (`question_id`, `word_id`, exactly one set) instead of a polymorphic `item_type, item_id`, so statistics can join and FKs protect integrity. Rows are created unanswered when the attempt starts; `selected` is a position in `snapshot`.
 - **`attempts.settings`** copies the test settings at start; `deadline_at` is set when there is a time limit.
-- **One migration file per area** (user's request): topics, questions, words, tests, attempts, word progress, LLM. Content does not depend on LLM tables: `008_llm_generation.sql` adds `generation_job_id` to `questions` and `words` with `ALTER TABLE`. `set_updated_at()` lives in `002_topics.sql`, the first migration that needs it.
+- **Topic type is enforced by the DB** (`009`): composite FKs `(topic_id, topic_type) → topics (id, type)` with a constant `topic_type` column keep questions in quiz topics and words (and generation jobs, by `kind`) in vocabulary topics. A topic with content cannot change its type.
+- **Review sessions are attempts** (`009`): `attempts.kind` is `test | review`; a review has no test, and `topic_id` narrows it to one vocabulary (`NULL` = all). At most one unfinished attempt per user and test, or per review topic (`NULLS NOT DISTINCT`); starting again resumes it.
+- **LLM jobs have a lease** (`009`, `locked_until`), so a crashed worker's job is picked up again.
+- **One migration file per area** (user's request). Content does not depend on LLM tables: `008_llm_generation.sql` adds `generation_job_id` to `questions` and `words` with `ALTER TABLE`.
 
-Other points:
-- `is_correct` and the correct position are **never sent to the client** before the answer is submitted; only the server checks answers.
+### Migration `010` (agreed 2026-12-14, not written yet)
+
+- **`user_roles(user_id, role, granted_by, granted_at)`**, PK `(user_id, role)`; `role IN ('admin', 'quiz_creator', 'exam_organizer')`; `granted_by` NULL = system. `users.role` is dropped: existing admins get `admin`, every user gets `quiz_creator`. Default roles for new users come from config (`DEFAULT_ROLES`). `requireRole(r)` passes when the user has `r` or `admin`.
+- **`topics.owner_id`**: NULL = public catalog, otherwise the author's private tree. A child has the same owner as its parent, enforced like `009`: `owner_key = coalesce(owner_id, 0)` and a composite FK `(parent_id, owner_key) → topics (id, owner_key)`. The sibling-title unique index must include `owner_key`, or two authors couldn't both have a root topic "English".
+- **Moderation:** `topics.hidden_at`, `hidden_by`, `hidden_reason` (optional, shown to the author).
+- **`topic_shares(topic_id, user_id, granted_at)`**, PK `(topic_id, user_id)`: private topics only, never to the owner (checked in the application). No role column: recipients only view.
+- **Visibility is one SQL function**, `visible_topics(user_id)`: public catalog, own topics, and subtrees of topics shared with the user; hidden topics only for their owner. Every catalog, vocabulary, item selection and statistics query goes through it.
+- **`exams(test_id, organizer_id, title, description, opens_at, closes_at, time_limit_sec, cancelled_at, ...)`** and **`exam_participants(exam_id, user_id, invited_at)`**. The test must be in the organizer's own tree (application). Open/closed is derived from time; only cancellation is stored. Item selection follows the test settings (`fixed` gives everyone the same set).
+- **`attempts.kind` gains `exam`** with `exam_id`; one attempt per participant (`UNIQUE (exam_id, user_id) WHERE kind = 'exam'`). Deadline = the earlier of start + time limit and `closes_at`.
+- **Exam links carry no secret token:** `/exams/:id` works only for a signed-in participant inside the window. A token is needed only for one-click login links by email (todo).
+
+### Other points
+
+- `is_correct` and the correct position are **never sent to the client** before the answer is submitted (for exams: before the exam closes); only the server checks answers.
 - `snapshot` keeps attempt history correct after a question is edited.
-- Seed data is in `apps/api/scripts/seed-data.ts` (`npm run seed`, `--reset`). It also holds the provisional `TestSettings` shape until the Zod schema exists.
+- Seed data is in `apps/api/scripts/seed-data.ts` (`npm run seed`, `--reset`).
 
 ## Status
 
 **Done** (`apps/api`):
 - auth: register, login, logout, me, csrf;
-- typed `pipe`;
-- router with PATCH, query params and `Allow` on 405;
+- typed `pipe`; router with PATCH, query params and `Allow` on 405; `validateParams`, `validateQuery`, strict `Id`;
 - migrations runner, `set-role` and `seed` scripts;
-- full DB schema (migrations `002`–`008`) with seed data;
-- 160 tests passing.
-
-The backend **has been run against Postgres 17 in Docker** (2026-11-28): migration `001_auth` applied, and the auth flow (CSRF, validation, register, duplicate email, login, logout, `set-role`) was checked end to end with curl.
+- DB schema, migrations `002`–`009`, with seed data;
+- catalog: `GET /api/topics`, `/api/topics/:id`, `/api/tests/:id`, `/api/vocabularies/:id` (Leitner progress);
+- 282 tests passing, 6 `todo` (2026-12-14).
 
 On the user's machine, port 3000 may be taken by another project's container (`realworld-docker-api-1`); then run the API with `PORT=3001 npm run dev:api`.
 
-Migrations `002`–`008` and the seed were applied to the local Docker Postgres on 2026-11-29 (first as a single `002_learning.sql`, never committed, then split; the resulting schema is identical apart from column order). The DB constraints were checked by hand (each rule rejects bad data; swapping the correct option and reordering test questions in one `UPDATE` work), and both seed accounts log in through the API.
-
 **Next, in order:**
-1. API endpoint list with permissions.
-2. Zod schemas: topic, test, test settings, question, import formats.
-3. Scaffold `apps/web` (Angular + Tailwind + proxy).
-4. LLM client and generation jobs.
+1. Migration `010` (roles, private trees, sharing, moderation, exams); update `docs/db-schema.md` (it still shows `001`–`008`).
+2. Roles in auth (`AuthUser.roles`, `requireRole`, `grant-role` script) and the visibility filter in the existing catalog repositories.
+3. Attempt engine (tests, reviews, exams).
+4. Authoring ("studio"): topics, questions, words, tests, sharing; then exams for organizers.
+5. Statistics, import, admin (users, roles, moderation).
+6. Scaffold `apps/web` (Angular + Tailwind + proxy).
+
+The endpoint list was agreed on 2026-12-14: [docs/api-endpoints.md](docs/api-endpoints.md).
 
 **Known limitations:** see the end of README.md.
