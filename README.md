@@ -209,22 +209,30 @@ One migration per area:
 | `007_word_progress.sql` | `word_progress` (spaced repetition) |
 | `008_llm_generation.sql` | `llm_providers`, `generation_jobs`; adds `generation_job_id` to `questions` and `words` |
 | `009_integrity_and_review.sql` | No new tables: topic-type FKs, review attempts, one open attempt, job lease |
+| `010_roles_sharing_exams.sql` | `user_roles`, `topic_shares`, `exams`, `exam_participants`; topic owners and moderation; exam attempts; the `visible_topics(user_id)` function |
 
 Rules the database enforces itself:
 
 - **A question has exactly 4 options and exactly 1 correct.** A deferred constraint trigger checks this at `COMMIT`, so inside a transaction options can be inserted, swapped or rewritten in any order.
 - A vocabulary topic has `source_lang` and `target_lang`; a quiz topic has neither.
-- Sibling topics have different titles (case-insensitive). At most one LLM provider is the default.
+- Sibling topics have different titles (case-insensitive) within one owner's tree. At most one LLM provider is the default.
 - An attempt answer refers to exactly one of `question_id` / `word_id`.
 - **Content sits in a topic of the right type:** questions in `quiz` topics, words in `vocabulary` topics, and a generation job's `kind` matches its topic. This is a composite FK `(topic_id, topic_type) -> topics (id, type)`, where `topic_type` is a constant column. As a result, a topic that has content cannot change its type.
 - A user has at most one unfinished attempt per test, and at most one unfinished review per vocabulary topic (or for "all vocabularies").
 - A generation job is `running` exactly when it holds a lease (`locked_until`).
+- **Public catalog and private trees never mix.** `topics.owner_id` is `NULL` for the catalog and the author otherwise; a child has the same owner as its parent (composite FK on `owner_key = coalesce(owner_id, 0)`), and a topic never changes its owner (trigger).
+- Only private topics can be hidden, and only private topics can be shared, never with their own author.
+- An exam attempt is at the exam's own test and belongs to an invited participant; one per participant. A participant who has started cannot be removed, and an exam with attempts cannot be deleted (cancel it instead).
 
-Rules that need other rows (no cycles in the topic tree, a vocabulary test only on a vocabulary topic) are checked in the application.
+Rules that need other rows (no cycles in the topic tree, a vocabulary test only on a vocabulary topic, an exam only on the organizer's own published test) are checked in the application.
 
 **Attempts.** When an attempt starts, the server chooses its items and stores them as unanswered `attempt_answers` rows. Each row's `snapshot` keeps the item exactly as shown, including option order, so history stays correct after a question is edited. `selected` is the position (1–4) of the chosen option in that snapshot. The correct position is never sent to the client before the answer.
 
 An attempt has a `kind`: `test` (an attempt at a test, `test_id` set) or `review` (spaced-repetition review of due words, no test; `topic_id` limits it to one vocabulary topic, `NULL` means all of them). Starting a test that already has an open attempt should resume that attempt, or close it first if its deadline has passed.
+
+**Roles and visibility.** Roles are a set per user in `user_roles` (`admin`, `quiz_creator`, `exam_organizer`); `admin` implies the others. `users.role` is still there until the API reads `user_roles`; a later migration drops it. Which topics a user can see in the learning area is decided in one place, `visible_topics(user_id)`: the public catalog, their own tree (hidden topics included, flagged), and subtrees of topics shared with them unless the topic or an ancestor is hidden.
+
+An exam attempt has `kind = 'exam'` and both `test_id` and `exam_id`.
 
 **Generation jobs.** A worker takes a `queued` job, or a `running` one whose lease has expired (its worker died), with `FOR UPDATE SKIP LOCKED`; sets `status = 'running'`, `locked_until = now() + 5 min` and increments `tries`; and extends the lease while it works. The exact queries are in the comment in `009_integrity_and_review.sql`.
 

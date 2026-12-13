@@ -74,15 +74,17 @@ The schema is in `db/migrations/`, one file per area (see README → Database fo
 - **LLM jobs have a lease** (`009`, `locked_until`), so a crashed worker's job is picked up again.
 - **One migration file per area** (user's request). Content does not depend on LLM tables: `008_llm_generation.sql` adds `generation_job_id` to `questions` and `words` with `ALTER TABLE`.
 
-### Migration `010` (agreed 2026-12-14, not written yet)
+### Migration `010` (written 2026-12-14, `010_roles_sharing_exams.sql`)
 
-- **`user_roles(user_id, role, granted_by, granted_at)`**, PK `(user_id, role)`; `role IN ('admin', 'quiz_creator', 'exam_organizer')`; `granted_by` NULL = system. `users.role` is dropped: existing admins get `admin`, every user gets `quiz_creator`. Default roles for new users come from config (`DEFAULT_ROLES`). `requireRole(r)` passes when the user has `r` or `admin`.
+Checked on a throwaway Postgres 17 with seed data (every rule rejects bad data, normal operations pass, `seed --reset` works). Not yet applied to the user's database.
+
+- **`user_roles(user_id, role, granted_by, granted_at)`**, PK `(user_id, role)`; `role IN ('admin', 'quiz_creator', 'exam_organizer')`; `granted_by` NULL = system. Existing admins get `admin`, every user gets `quiz_creator`. **`users.role` stays for now** (expand, then contract): the API and the seed still read and write it, and new users get no `user_roles` rows until the auth code switches; a later migration drops the column. Default roles for new users come from config (`DEFAULT_ROLES`). `requireRole(r)` passes when the user has `r` or `admin`.
 - **`topics.owner_id`**: NULL = public catalog, otherwise the author's private tree. A child has the same owner as its parent, enforced like `009`: `owner_key = coalesce(owner_id, 0)` and a composite FK `(parent_id, owner_key) → topics (id, owner_key)`. The sibling-title unique index must include `owner_key`, or two authors couldn't both have a root topic "English".
 - **Moderation:** `topics.hidden_at`, `hidden_by`, `hidden_reason` (optional, shown to the author).
-- **`topic_shares(topic_id, user_id, granted_at)`**, PK `(topic_id, user_id)`: private topics only, never to the owner (checked in the application). No role column: recipients only view.
+- **`topic_shares(topic_id, owner_id, user_id, granted_at)`**, PK `(topic_id, user_id)`: `owner_id` copies the topic's owner, so a composite FK accepts private topics only and a CHECK keeps the owner out. No role column: recipients only view.
 - **Visibility is one SQL function**, `visible_topics(user_id)`: public catalog, own topics, and subtrees of topics shared with the user; hidden topics only for their owner. Every catalog, vocabulary, item selection and statistics query goes through it.
 - **`exams(test_id, organizer_id, title, description, opens_at, closes_at, time_limit_sec, cancelled_at, ...)`** and **`exam_participants(exam_id, user_id, invited_at)`**. The test must be in the organizer's own tree (application). Open/closed is derived from time; only cancellation is stored. Item selection follows the test settings (`fixed` gives everyone the same set).
-- **`attempts.kind` gains `exam`** with `exam_id`; one attempt per participant (`UNIQUE (exam_id, user_id) WHERE kind = 'exam'`). Deadline = the earlier of start + time limit and `closes_at`.
+- **`attempts.kind` gains `exam`** with `exam_id`; one attempt per participant (`UNIQUE (exam_id, user_id) WHERE kind = 'exam'`). Composite FKs: `(exam_id, test_id) → exams` (the attempt is at the exam's test) and `(exam_id, user_id) → exam_participants` (only participants; a participant who started cannot be removed). Deadline = the earlier of start + time limit and `closes_at`.
 - **Exam links carry no secret token:** `/exams/:id` works only for a signed-in participant inside the window. A token is needed only for one-click login links by email (todo).
 
 ### Other points
@@ -104,12 +106,11 @@ The schema is in `db/migrations/`, one file per area (see README → Database fo
 On the user's machine, port 3000 may be taken by another project's container (`realworld-docker-api-1`); then run the API with `PORT=3001 npm run dev:api`.
 
 **Next, in order:**
-1. Migration `010` (roles, private trees, sharing, moderation, exams); update `docs/db-schema.md` (it still shows `001`–`008`).
-2. Roles in auth (`AuthUser.roles`, `requireRole`, `grant-role` script) and the visibility filter in the existing catalog repositories.
-3. Attempt engine (tests, reviews, exams).
-4. Authoring ("studio"): topics, questions, words, tests, sharing; then exams for organizers.
-5. Statistics, import, admin (users, roles, moderation).
-6. Scaffold `apps/web` (Angular + Tailwind + proxy).
+1. Roles in auth (`AuthUser.roles` from `user_roles`, `requireRole`, default roles on registration, `grant-role` script, seed), then a migration dropping `users.role`; the visibility filter (`visible_topics`) in the existing catalog repositories.
+2. Attempt engine (tests, reviews, exams).
+3. Authoring ("studio"): topics, questions, words, tests, sharing; then exams for organizers.
+4. Statistics, import, admin (users, roles, moderation).
+5. Scaffold `apps/web` (Angular + Tailwind + proxy).
 
 The endpoint list was agreed on 2026-12-14: [docs/api-endpoints.md](docs/api-endpoints.md).
 
