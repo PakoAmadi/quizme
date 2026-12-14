@@ -100,17 +100,16 @@ Checked on a throwaway Postgres 17 with seed data (every rule rejects bad data, 
 - typed `pipe`; router with PATCH, query params and `Allow` on 405; `validateParams`, `validateQuery`, strict `Id`;
 - migrations runner and `seed` script;
 - DB schema, migrations `002`–`011`, with seed data;
-- catalog: `GET /api/topics`, `/api/topics/:id`, `/api/tests/:id`, `/api/vocabularies/:id` (Leitner progress);
-- 310 tests passing, 6 `todo` (2026-12-14).
+- catalog: `GET /api/topics`, `/api/topics/:id`, `/api/tests/:id`, `/api/vocabularies/:id` (Leitner progress), all filtered by `visible_topics` (`access`, `hidden` on topics; breadcrumbs start at the first visible ancestor); seed has a private tree shared with the organizer;
+- 323 tests passing, 6 `todo` (2026-12-14).
 
 On the user's machine, port 3000 may be taken by another project's container (`realworld-docker-api-1`); then run the API with `PORT=3001 npm run dev:api`.
 
 **Next, in order:**
-1. The visibility filter (`visible_topics`) in the existing catalog repositories.
-2. Attempt engine (tests, reviews, exams).
-3. Authoring ("studio"): topics, questions, words, tests, sharing; then exams for organizers.
-4. Statistics, import, admin (users, roles, moderation).
-5. Scaffold `apps/web` (Angular + Tailwind + proxy).
+1. Attempt engine (tests, reviews, exams).
+2. Authoring ("studio"): topics, questions, words, tests, sharing; then exams for organizers.
+3. Statistics, import, admin (users, roles, moderation).
+4. Scaffold `apps/web` (Angular + Tailwind + proxy).
 
 The endpoint list was agreed on 2026-12-14: [docs/api-endpoints.md](docs/api-endpoints.md).
 

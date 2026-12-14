@@ -32,14 +32,22 @@ export class PgWordProgressRepository implements WordProgressRepository {
   }
 
   async summaryForVocabulary(userId: number, topicId: number): Promise<VocabularyUserSummary> {
-    // The subtree follows vocabulary children only. Progress of archived or
-    // draft words is left out, so it never shows up as "due".
+    // The subtree follows vocabulary children the user can see: a hidden
+    // subvocabulary in a tree shared with them is not counted (its author still
+    // sees it). Progress of archived or draft words is left out, so it never
+    // shows up as "due".
     // One row per direction, even with no progress at all (LEFT JOIN from VALUES).
     const { rows } = await this.#db.query<DirectionRow>(
-      `WITH RECURSIVE sub AS (
-              SELECT id FROM topics WHERE id = $2 AND type = 'vocabulary'
+      `WITH RECURSIVE vis AS MATERIALIZED (
+              SELECT topic_id FROM visible_topics($1)
+            ),
+            sub AS (
+              SELECT t.id FROM topics t JOIN vis ON vis.topic_id = t.id
+               WHERE t.id = $2 AND t.type = 'vocabulary'
               UNION ALL
-              SELECT t.id FROM topics t JOIN sub ON t.parent_id = sub.id AND t.type = 'vocabulary'
+              SELECT t.id FROM topics t
+                JOIN sub ON t.parent_id = sub.id AND t.type = 'vocabulary'
+                JOIN vis ON vis.topic_id = t.id
             ),
             w AS (
               SELECT w.id FROM words w JOIN sub ON w.topic_id = sub.id WHERE w.status = 'published'

@@ -34,7 +34,7 @@ test('PgTestRepository', async (t) => {
 
   await t.test('maps snake_case columns, only published tests are asked for', async () => {
     const { db, queries } = fakeDb([row]);
-    assert.deepEqual(await new PgTestRepository(db).findPublishedById(10), {
+    assert.deepEqual(await new PgTestRepository(db).findPublishedById(7, 10), {
       id: 10,
       topicId: 2,
       title: 'JS',
@@ -42,28 +42,30 @@ test('PgTestRepository', async (t) => {
       settings: SETTINGS,
       fixedCount: 0,
     });
-    assert.deepEqual(queries[0]!.params, [10]);
+    assert.deepEqual(queries[0]!.params, [7, 10]);
     assert.match(queries[0]!.text, /status = 'published'/);
+    assert.match(queries[0]!.text, /visible_topics\(\$1\)/, 'only tests in topics the user can see');
   });
 
   await t.test('null when there is no row', async () => {
     const { db } = fakeDb([]);
-    assert.equal(await new PgTestRepository(db).findPublishedById(10), null);
+    assert.equal(await new PgTestRepository(db).findPublishedById(7, 10), null);
   });
 
   await t.test('broken settings in the DB fail loudly instead of reaching the client', async () => {
     const { db } = fakeDb([{ ...row, settings: { selection: { mode: 'nope' } } }]);
-    await assert.rejects(new PgTestRepository(db).findPublishedById(10));
+    await assert.rejects(new PgTestRepository(db).findPublishedById(7, 10));
   });
 
   await t.test('listPublishedByTopic maps every row', async () => {
     const { db, queries } = fakeDb([row, { ...row, id: 11 }]);
-    const list = await new PgTestRepository(db).listPublishedByTopic(2);
+    const list = await new PgTestRepository(db).listPublishedByTopic(7, 2);
     assert.deepEqual(
       list.map((x) => x.id),
       [10, 11],
     );
-    assert.deepEqual(queries[0]!.params, [2]);
+    assert.deepEqual(queries[0]!.params, [7, 2]);
+    assert.match(queries[0]!.text, /visible_topics\(\$1\)/);
   });
 });
 
@@ -98,6 +100,8 @@ test('PgTopicsRepository', async (t) => {
     title: 'English',
     description: 'Words',
     type: 'vocabulary',
+    access: 'shared',
+    hidden: false,
     source_lang: 'en',
     target_lang: 'ru',
     position: 2,
@@ -106,30 +110,53 @@ test('PgTopicsRepository', async (t) => {
     test_count: 1,
   };
 
-  await t.test('findById maps columns and counts', async () => {
+  await t.test('findById maps columns, access and counts; visibility for this user', async () => {
     const { db, queries } = fakeDb([row]);
-    assert.deepEqual(await new PgTopicsRepository(db).findById(4), {
+    assert.deepEqual(await new PgTopicsRepository(db).findById(7, 4), {
       id: 4,
       parentId: null,
       title: 'English',
       description: 'Words',
       type: 'vocabulary',
+      access: 'shared',
+      hidden: false,
       sourceLang: 'en',
       targetLang: 'ru',
       position: 2,
       counts: { questions: 0, words: 12, tests: 1 },
     });
-    assert.deepEqual(queries[0]!.params, [4]);
+    assert.deepEqual(queries[0]!.params, [7, 4]);
+    assert.match(queries[0]!.text, /JOIN visible_topics\(\$1\)/);
+  });
+
+  await t.test('hidden is passed through for the author', async () => {
+    const { db } = fakeDb([{ ...row, access: 'own', hidden: true }]);
+    const topic = await new PgTopicsRepository(db).findById(8, 4);
+    assert.equal(topic?.access, 'own');
+    assert.equal(topic?.hidden, true);
+  });
+
+  await t.test('list, listChildren and findPath filter by the user', async () => {
+    const { db, queries } = fakeDb([]);
+    const repo = new PgTopicsRepository(db);
+    await repo.list(7);
+    await repo.listChildren(7, 2);
+    await repo.findPath(7, 2);
+    assert.deepEqual(
+      queries.map((q) => q.params),
+      [[7], [7, 2], [7, 2]],
+    );
+    for (const q of queries) assert.match(q.text, /visible_topics\(\$1\)/);
   });
 
   await t.test('findById: null when there is no row', async () => {
     const { db } = fakeDb([]);
-    assert.equal(await new PgTopicsRepository(db).findById(4), null);
+    assert.equal(await new PgTopicsRepository(db).findById(7, 4), null);
   });
 
   await t.test('counts only published content', async () => {
     const { db, queries } = fakeDb([]);
-    await new PgTopicsRepository(db).list();
+    await new PgTopicsRepository(db).list(7);
     assert.equal(queries[0]!.text.match(/status = 'published'/g)?.length, 3); // questions, words, tests
   });
 
@@ -137,7 +164,7 @@ test('PgTopicsRepository', async (t) => {
     const { db, queries } = fakeDb([
       { id: 4, parent_id: null, title: 'English', description: 'Words', source_lang: 'en', target_lang: 'ru' },
     ]);
-    assert.deepEqual(await new PgTopicsRepository(db).findVocabulary(4), {
+    assert.deepEqual(await new PgTopicsRepository(db).findVocabulary(7, 4), {
       id: 4,
       parentId: null,
       title: 'English',
@@ -145,13 +172,14 @@ test('PgTopicsRepository', async (t) => {
       sourceLang: 'en',
       targetLang: 'ru',
     });
-    assert.deepEqual(queries[0]!.params, [4]);
+    assert.deepEqual(queries[0]!.params, [7, 4]);
     assert.match(queries[0]!.text, /type = 'vocabulary'/);
+    assert.match(queries[0]!.text, /visible_topics\(\$1\)/);
   });
 
   await t.test('findVocabulary: null when there is no row (missing or a quiz topic)', async () => {
     const { db } = fakeDb([]);
-    assert.equal(await new PgTopicsRepository(db).findVocabulary(2), null);
+    assert.equal(await new PgTopicsRepository(db).findVocabulary(7, 2), null);
   });
 });
 
@@ -180,6 +208,7 @@ test('PgWordProgressRepository.summaryForVocabulary', async (t) => {
     assert.deepEqual(queries[0]!.params, [7, 4]);
     assert.match(queries[0]!.text, /type = 'vocabulary'/);
     assert.match(queries[0]!.text, /status = 'published'/);
+    assert.match(queries[0]!.text, /visible_topics\(\$1\)/, 'hidden subvocabularies of a shared tree are not counted');
   });
 
   await t.test('nextReviewAt: one direction scheduled, the other not', async () => {

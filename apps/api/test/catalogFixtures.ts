@@ -18,6 +18,8 @@ export const topic = (overrides: Partial<TopicRecord> & Pick<TopicRecord, 'id'>)
   title: `Topic ${overrides.id}`,
   description: null,
   type: 'quiz',
+  access: 'catalog',
+  hidden: false,
   sourceLang: null,
   targetLang: null,
   position: 0,
@@ -46,6 +48,8 @@ export const emptyVocabularySummary = (words = 0): VocabularyUserSummary => ({
 /**
  * In-memory repositories for the catalog. Topics form a tree through parentId;
  * `tests` holds only published tests (what the Pg repository would return).
+ * `visibleTo` plays visible_topics(): a topic it rejects is "not found" for that
+ * user, like in SQL; by default everything is visible.
  * `calls` records every repository call, to check what the use cases query.
  */
 export const fakeCatalogRepos = ({
@@ -53,34 +57,37 @@ export const fakeCatalogRepos = ({
   tests = [] as TestRecord[],
   summaries = new Map<string, TestUserSummary>(), // key: `${userId}:${testId}`
   vocabularySummaries = new Map<string, VocabularyUserSummary>(), // key: `${userId}:${topicId}`
+  visibleTo = (_userId: number, _topicId: number): boolean => true,
 } = {}) => {
   const calls: string[] = [];
-  const byId = (id: number) => topics.find((t) => t.id === id) ?? null;
+  const byId = (userId: number, id: number) =>
+    topics.find((t) => t.id === id && visibleTo(userId, t.id)) ?? null;
 
   const topicsRepo: TopicsRepository = {
-    async list() {
-      calls.push('topics.list');
-      return topics;
+    async list(userId) {
+      calls.push(`topics.list:${userId}`);
+      return topics.filter((t) => visibleTo(userId, t.id));
     },
-    async findById(id) {
-      calls.push(`topics.findById:${id}`);
-      return byId(id);
+    async findById(userId, id) {
+      calls.push(`topics.findById:${userId}:${id}`);
+      return byId(userId, id);
     },
-    async listChildren(parentId) {
-      calls.push(`topics.listChildren:${parentId}`);
-      return topics.filter((t) => t.parentId === parentId);
+    async listChildren(userId, parentId) {
+      calls.push(`topics.listChildren:${userId}:${parentId}`);
+      return topics.filter((t) => t.parentId === parentId && visibleTo(userId, t.id));
     },
-    async findPath(id) {
-      calls.push(`topics.findPath:${id}`);
+    async findPath(userId, id) {
+      calls.push(`topics.findPath:${userId}:${id}`);
+      // Walks up until the first ancestor the user cannot see, like the SQL
       const path: TopicCrumb[] = [];
-      for (let t = byId(id); t; t = t.parentId === null ? null : byId(t.parentId)) {
+      for (let t = byId(userId, id); t; t = t.parentId === null ? null : byId(userId, t.parentId)) {
         path.unshift({ id: t.id, title: t.title });
       }
       return path;
     },
-    async findVocabulary(id) {
-      calls.push(`topics.findVocabulary:${id}`);
-      const t = byId(id);
+    async findVocabulary(userId, id) {
+      calls.push(`topics.findVocabulary:${userId}:${id}`);
+      const t = byId(userId, id);
       if (t?.type !== 'vocabulary' || t.sourceLang === null || t.targetLang === null) return null;
       const { parentId, title, description, sourceLang, targetLang } = t;
       return { id, parentId, title, description, sourceLang, targetLang };
@@ -88,13 +95,13 @@ export const fakeCatalogRepos = ({
   };
 
   const testsRepo: TestRepository = {
-    async findPublishedById(id) {
-      calls.push(`tests.findPublishedById:${id}`);
-      return tests.find((t) => t.id === id) ?? null;
+    async findPublishedById(userId, id) {
+      calls.push(`tests.findPublishedById:${userId}:${id}`);
+      return tests.find((t) => t.id === id && visibleTo(userId, t.topicId)) ?? null;
     },
-    async listPublishedByTopic(topicId) {
-      calls.push(`tests.listPublishedByTopic:${topicId}`);
-      return tests.filter((t) => t.topicId === topicId);
+    async listPublishedByTopic(userId, topicId) {
+      calls.push(`tests.listPublishedByTopic:${userId}:${topicId}`);
+      return tests.filter((t) => t.topicId === topicId && visibleTo(userId, t.topicId));
     },
   };
 
@@ -132,3 +139,24 @@ export const SAMPLE_TESTS: TestRecord[] = [
     fixedCount: 2,
   }),
 ];
+
+/**
+ * Author 8's private tree: 20 > 21 > 22 (hidden by an admin), plus a vocabulary
+ * root 23. Topic 21 is shared with user 7. See `privateVisibility`.
+ */
+export const PRIVATE_TOPICS: TopicRecord[] = [
+  topic({ id: 20, title: 'My notes', access: 'own' }),
+  topic({ id: 21, parentId: 20, title: 'Algorithms', access: 'own', counts: { questions: 3, words: 0, tests: 1 } }),
+  topic({ id: 22, parentId: 21, title: 'Draft', access: 'own', hidden: true }),
+  topic({ id: 23, title: 'My words', access: 'own', type: 'vocabulary', sourceLang: 'en', targetLang: 'ka' }),
+];
+
+export const PRIVATE_TESTS: TestRecord[] = [testRecord({ id: 30, topicId: 21, title: 'Sorting', fixedCount: 3 })];
+
+/**
+ * visible_topics() for SAMPLE_TOPICS + PRIVATE_TOPICS: everyone sees the catalog
+ * (ids below 20), author 8 the whole private tree, user 7 the subtree shared with
+ * them without the hidden topic 22. Anyone else sees nothing private.
+ */
+export const privateVisibility = (userId: number, topicId: number): boolean =>
+  topicId < 20 || userId === 8 || (userId === 7 && topicId === 21);

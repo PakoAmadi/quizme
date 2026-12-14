@@ -65,7 +65,7 @@ Run every command from the `quizme/` root.
 
 ### First admin
 
-With seed data, log in as `admin@quizme.test`. The seed also creates `student@quizme.test` (`quiz_creator`) and `organizer@quizme.test` (`quiz_creator`, `exam_organizer`); the passwords are in `apps/api/scripts/seed-data.ts`.
+With seed data, log in as `admin@quizme.test`. The seed also creates `student@quizme.test` (`quiz_creator`) and `organizer@quizme.test` (`quiz_creator`, `exam_organizer`); the passwords are in `apps/api/scripts/seed-data.ts`. The student has a private tree (Мои заметки > Алгоритмы, Черновик hidden by the admin) shared with the organizer, so each account sees the catalog differently.
 
 Otherwise, register through the API, then grant the user `admin`:
 
@@ -120,11 +120,13 @@ Users see published content only. Anything else answers 404, so the API does not
 
 | Method | Path | Protection | Returns |
 |---|---|---|---|
-| GET | `/api/topics` | Session | The whole topic tree as a flat list |
-| GET | `/api/topics/:id` | Session | The topic, its path from the root, its children and published tests |
+| GET | `/api/topics` | Session | Every visible topic as a flat list, with `access` (`catalog`, `own`, `shared`) and `hidden` (the author's own hidden topics) |
+| GET | `/api/topics/:id` | Session | The topic, its path from the first visible ancestor (for a shared subtree, from the shared topic), its visible children and published tests |
 | GET | `/api/vocabularies/:id` | Session | A vocabulary topic with its language pair, the published word count and the user's Leitner progress per direction (new, due, boxes 1..5), vocabulary subtopics included |
 | GET | `/api/vocabularies/:id/words` | Session | Published words with the user's progress in both directions (`null` = not studied yet) |
 | GET | `/api/tests/:id` | Session | A published test with the user's best and last score and open attempt |
+
+The catalog shows only what `visible_topics(user_id)` returns: the public catalog, the user's own tree and subtrees shared with them. Anything else (someone's private topic, a hidden topic in a shared tree, a test or vocabulary inside one) is 404, as if it did not exist.
 
 A vocabulary is a topic with `type = 'vocabulary'` (same id). `/api/vocabularies/:id` looks it up with `WHERE id = $1 AND type = 'vocabulary'`, so a quiz topic is simply not a vocabulary: 404 `VOCABULARY_NOT_FOUND`, the same as a missing id. An empty vocabulary returns `200` with an empty list.
 

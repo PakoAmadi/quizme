@@ -18,7 +18,9 @@ const SELECT_TESTS = `
          t.description,
          t.settings,
          (SELECT count(*) FROM test_questions tq WHERE tq.test_id = t.id) AS fixed_count
-    FROM tests t`;
+    FROM tests t
+    -- only tests in topics the user can see ($1 = user id); others are not found
+    JOIN visible_topics($1) v ON v.topic_id = t.topic_id`;
 
 // settings is jsonb: parse it, so broken data fails here with a clear error
 const toRecord = (row: TestRow): TestRecord => ({
@@ -37,18 +39,18 @@ export class PgTestRepository implements TestRepository {
     this.#db = db;
   }
 
-  async findPublishedById(id: number) {
+  async findPublishedById(userId: number, id: number) {
     const { rows } = await this.#db.query<TestRow>(
-      `${SELECT_TESTS} WHERE t.id = $1 AND t.status = 'published'`,
-      [id],
+      `${SELECT_TESTS} WHERE t.id = $2 AND t.status = 'published'`,
+      [userId, id],
     );
     return rows[0] ? toRecord(rows[0]) : null;
   }
 
-  async listPublishedByTopic(topicId: number) {
+  async listPublishedByTopic(userId: number, topicId: number) {
     const { rows } = await this.#db.query<TestRow>(
-      `${SELECT_TESTS} WHERE t.topic_id = $1 AND t.status = 'published' ORDER BY t.title`,
-      [topicId],
+      `${SELECT_TESTS} WHERE t.topic_id = $2 AND t.status = 'published' ORDER BY t.title`,
+      [userId, topicId],
     );
     return rows.map(toRecord);
   }

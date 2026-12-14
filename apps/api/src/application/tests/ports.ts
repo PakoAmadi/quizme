@@ -10,11 +10,12 @@ export interface TestRecord {
   fixedCount: number;
 }
 
+/** Only tests in topics visible to `userId` (visible_topics). */
 export interface TestRepository {
-  /** null if the test does not exist or is not published. */
-  findPublishedById(id: number): Promise<TestRecord | null>;
+  /** null if the test does not exist, is not published or its topic is not visible. */
+  findPublishedById(userId: number, id: number): Promise<TestRecord | null>;
   /** Published tests directly in the topic, ordered by title. */
-  listPublishedByTopic(topicId: number): Promise<TestRecord[]>;
+  listPublishedByTopic(userId: number, topicId: number): Promise<TestRecord[]>;
 }
 
 /** How many items an attempt at this test will have. */

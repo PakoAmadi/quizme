@@ -34,6 +34,10 @@ export interface SeedTopic {
   type: 'quiz' | 'vocabulary';
   sourceLang?: string;
   targetLang?: string;
+  /** Set on a root: the author's private tree; children take their parent's owner. Not set: the public catalog. */
+  owner?: UserKey;
+  /** Hidden by the admin (moderation), with this reason. Private topics only. */
+  hiddenReason?: string;
 }
 
 export const TOPICS: SeedTopic[] = [
@@ -43,7 +47,15 @@ export const TOPICS: SeedTopic[] = [
   { key: 'en', title: 'Английский язык', type: 'vocabulary', sourceLang: 'en', targetLang: 'ru' },
   { key: 'food', parent: 'en', title: 'Еда', type: 'vocabulary', sourceLang: 'en', targetLang: 'ru' },
   { key: 'travel', parent: 'en', title: 'Путешествия', type: 'vocabulary', sourceLang: 'en', targetLang: 'ru' },
+  // The student's private tree: shared with the organizer, one subtopic hidden by the admin.
+  // The student sees all three (Черновик flagged hidden), the organizer two, the admin none.
+  { key: 'my', owner: 'student', title: 'Мои заметки', type: 'quiz', description: 'Личные темы студента' },
+  { key: 'algo', parent: 'my', title: 'Алгоритмы', type: 'quiz' },
+  { key: 'draft', parent: 'my', title: 'Черновик', type: 'quiz', hiddenReason: 'Нарушает правила сайта' },
 ];
+
+/** Private topics shared with other users (view only); access covers the subtree. */
+export const TOPIC_SHARES: { topic: string; user: UserKey }[] = [{ topic: 'my', user: 'organizer' }];
 
 export interface SeedQuestion {
   key: string;

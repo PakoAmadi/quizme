@@ -40,10 +40,10 @@ Status: **agreed** (2026-12-14). Built routes are marked **done**. It merges the
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/api/topics` | 👤 | done; **change:** returns every visible topic as a flat list with `access: 'catalog' \| 'own' \| 'shared'` (and `hidden: true` on the author's own hidden topics), so the client can draw three trees: catalog, "My topics", "Shared with me" |
-| GET | `/api/topics/:id` | 👤 | done; **change:** visibility filter |
-| GET | `/api/tests/:id` | 👤 | done; **change:** visibility filter |
-| GET | `/api/vocabularies/:id` | 👤 | done; **change:** visibility filter |
+| GET | `/api/topics` | 👤 | done: returns every visible topic as a flat list with `access: 'catalog' \| 'own' \| 'shared'` (and `hidden: true` on the author's own hidden topics), so the client can draw three trees: catalog, "My topics", "Shared with me" |
+| GET | `/api/topics/:id` | 👤 | done, visibility filter; for a shared subtree the path starts at the shared topic |
+| GET | `/api/tests/:id` | 👤 | done, visibility filter |
+| GET | `/api/vocabularies/:id` | 👤 | done, visibility filter; hidden subvocabularies of a shared tree are not counted |
 | GET | `/api/vocabularies/:id/words` | 👤 | in README, not built: published words with my progress per direction (`null` = not studied) |
 | DELETE | `/api/shared/:topicId` | 👤 | leave a topic someone shared with me |
 

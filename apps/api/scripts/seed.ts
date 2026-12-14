@@ -12,6 +12,7 @@ import {
   QUESTIONS,
   SEED_USERS,
   TESTS,
+  TOPIC_SHARES,
   TOPICS,
   WORDS,
   type SeedTest,
@@ -20,6 +21,7 @@ import {
 
 // Child tables first is not required (CASCADE), but keeps the intent readable
 const LEARNING_TABLES = [
+  'topic_shares',
   'word_progress',
   'attempt_answers',
   'attempts',
@@ -162,9 +164,15 @@ try {
 
     // -- Topics (parents come first in TOPICS) ---------------------------------------
     const topicIds = new Map<string, number>();
+    const topicOwners = new Map<string, number | null>(); // null: the public catalog
     for (const [position, t] of TOPICS.entries()) {
+      const ownerId = t.parent ? required(topicOwners, t.parent) : t.owner ? required(userIds, t.owner) : null;
       const id = await insertWithId(tx, 'topics', {
         parent_id: t.parent ? required(topicIds, t.parent) : null,
+        owner_id: ownerId,
+        hidden_at: t.hiddenReason ? new Date() : null,
+        hidden_by: t.hiddenReason ? adminId : null,
+        hidden_reason: t.hiddenReason ?? null,
         title: t.title,
         description: t.description ?? null,
         type: t.type,
@@ -173,6 +181,14 @@ try {
         position,
       });
       topicIds.set(t.key, id);
+      topicOwners.set(t.key, ownerId);
+    }
+    for (const share of TOPIC_SHARES) {
+      await insertRow(tx, 'topic_shares', {
+        topic_id: required(topicIds, share.topic),
+        owner_id: required(topicOwners, share.topic),
+        user_id: required(userIds, share.user),
+      });
     }
 
     // -- LLM provider and one finished generation job --------------------------------

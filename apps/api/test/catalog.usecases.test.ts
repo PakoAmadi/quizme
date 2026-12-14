@@ -5,10 +5,13 @@ import { questionCountOf } from '../src/application/tests/ports.ts';
 import { TestNotFoundError, TopicNotFoundError, VocabularyNotFoundError } from '../src/domain/errors.ts';
 import {
   EMPTY_SUMMARY,
+  PRIVATE_TESTS,
+  PRIVATE_TOPICS,
   SAMPLE_TESTS,
   SAMPLE_TOPICS,
   emptyVocabularySummary,
   fakeCatalogRepos,
+  privateVisibility,
   settings,
   testRecord,
 } from './catalogFixtures.ts';
@@ -17,6 +20,14 @@ const setup = (opts: Parameters<typeof fakeCatalogRepos>[0] = {}) => {
   const repos = fakeCatalogRepos({ topics: SAMPLE_TOPICS, tests: SAMPLE_TESTS, ...opts });
   return { catalog: makeCatalogUseCases(repos), calls: repos.calls };
 };
+
+/** The catalog plus author 8's private tree, part of it shared with user 7. */
+const setupPrivate = () =>
+  setup({
+    topics: [...SAMPLE_TOPICS, ...PRIVATE_TOPICS],
+    tests: [...SAMPLE_TESTS, ...PRIVATE_TESTS],
+    visibleTo: privateVisibility,
+  });
 
 test('questionCountOf', async (t) => {
   await t.test('fixed: the size of the fixed set', () => {
@@ -37,19 +48,28 @@ test('questionCountOf', async (t) => {
 test('catalog: listTopics', async (t) => {
   await t.test('returns the flat list from the repository as is', async () => {
     const { catalog } = setup();
-    assert.deepEqual(await catalog.listTopics(), SAMPLE_TOPICS);
+    assert.deepEqual(await catalog.listTopics(7), SAMPLE_TOPICS);
   });
 
   await t.test('no topics: an empty list, not an error', async () => {
     const { catalog } = setup({ topics: [] });
-    assert.deepEqual(await catalog.listTopics(), []);
+    assert.deepEqual(await catalog.listTopics(7), []);
+  });
+
+  await t.test('only what this user can see: asks the repository for this user', async () => {
+    const { catalog, calls } = setupPrivate();
+    const ids = async (userId: number) => (await catalog.listTopics(userId)).map((x) => x.id);
+    assert.deepEqual(await ids(8), [1, 2, 3, 4, 20, 21, 22, 23], 'the author: the whole tree, hidden included');
+    assert.deepEqual(await ids(7), [1, 2, 3, 4, 21], 'a recipient: the shared subtree without the hidden topic');
+    assert.deepEqual(await ids(9), [1, 2, 3, 4], 'anyone else: the catalog only');
+    assert.deepEqual(calls, ['topics.list:8', 'topics.list:7', 'topics.list:9']);
   });
 });
 
 test('catalog: getTopic', async (t) => {
   await t.test('topic with path, children and published tests', async () => {
     const { catalog } = setup();
-    const details = await catalog.getTopic(2);
+    const details = await catalog.getTopic(2, 7);
     assert.equal(details.topic.id, 2);
     assert.deepEqual(details.path, [
       { id: 1, title: 'Programming' },
@@ -64,7 +84,7 @@ test('catalog: getTopic', async (t) => {
 
   await t.test('a root topic: path is the topic itself, children are listed', async () => {
     const { catalog } = setup();
-    const details = await catalog.getTopic(1);
+    const details = await catalog.getTopic(1, 7);
     assert.deepEqual(details.path, [{ id: 1, title: 'Programming' }]);
     assert.deepEqual(
       details.children.map((c) => c.id),
@@ -75,8 +95,44 @@ test('catalog: getTopic', async (t) => {
 
   await t.test('unknown id: TopicNotFoundError, and nothing else is queried', async () => {
     const { catalog, calls } = setup();
-    await assert.rejects(catalog.getTopic(999), TopicNotFoundError);
-    assert.deepEqual(calls, ['topics.findById:999']);
+    await assert.rejects(catalog.getTopic(999, 7), TopicNotFoundError);
+    assert.deepEqual(calls, ['topics.findById:7:999']);
+  });
+
+  await t.test("someone else's private topic: TopicNotFoundError (404, not 403), nothing else is queried", async () => {
+    const { catalog, calls } = setupPrivate();
+    await assert.rejects(catalog.getTopic(20, 9), TopicNotFoundError);
+    await assert.rejects(catalog.getTopic(20, 7), TopicNotFoundError, 'the parent of the shared topic');
+    await assert.rejects(catalog.getTopic(22, 7), TopicNotFoundError, 'a hidden topic inside the shared subtree');
+    assert.deepEqual(calls, ['topics.findById:9:20', 'topics.findById:7:20', 'topics.findById:7:22']);
+  });
+
+  await t.test('a shared topic: the path starts at it, hidden children are left out', async () => {
+    const { catalog, calls } = setupPrivate();
+    const details = await catalog.getTopic(21, 7);
+    assert.deepEqual(details.path, [{ id: 21, title: 'Algorithms' }]);
+    assert.deepEqual(details.children, []);
+    assert.deepEqual(
+      details.tests.map((x) => x.id),
+      [30],
+    );
+    assert.ok(
+      ['topics.findPath:7:21', 'topics.listChildren:7:21', 'tests.listPublishedByTopic:7:21'].every((c) => calls.includes(c)),
+      'every query is for this user',
+    );
+  });
+
+  await t.test('the author sees the full path and the hidden child', async () => {
+    const { catalog } = setupPrivate();
+    const details = await catalog.getTopic(21, 8);
+    assert.deepEqual(
+      details.path.map((x) => x.id),
+      [20, 21],
+    );
+    assert.deepEqual(
+      details.children.map((x) => [x.id, x.hidden]),
+      [[22, true]],
+    );
   });
 });
 
@@ -115,6 +171,17 @@ test('catalog: getTest', async (t) => {
     await assert.rejects(catalog.getTest(999, 7), TestNotFoundError);
     assert.ok(!calls.some((c) => c.startsWith('attempts.')));
   });
+
+  await t.test('a test in a topic the user cannot see: TestNotFoundError, attempts are not queried', async () => {
+    const { catalog, calls } = setupPrivate();
+    await assert.rejects(catalog.getTest(30, 9), TestNotFoundError);
+    assert.deepEqual(calls, ['tests.findPublishedById:9:30']);
+  });
+
+  await t.test('a test in a shared topic: the recipient gets it', async () => {
+    const { catalog } = setupPrivate();
+    assert.equal((await catalog.getTest(30, 7)).title, 'Sorting');
+  });
 });
 
 test('catalog: getVocabulary', async (t) => {
@@ -132,7 +199,7 @@ test('catalog: getVocabulary', async (t) => {
       words: 3,
       progress: { forward: summary.forward, backward: summary.backward, nextReviewAt: summary.nextReviewAt },
     });
-    assert.deepEqual(calls, ['topics.findVocabulary:4', 'wordProgress.summaryForVocabulary:7:4']);
+    assert.deepEqual(calls, ['topics.findVocabulary:7:4', 'wordProgress.summaryForVocabulary:7:4']);
   });
 
   await t.test('nothing studied yet: every word is new', async () => {
@@ -150,7 +217,14 @@ test('catalog: getVocabulary', async (t) => {
     await t.test(`${what}: VocabularyNotFoundError, nothing else is queried`, async () => {
       const { catalog, calls } = setup();
       await assert.rejects(catalog.getVocabulary(id, 7), VocabularyNotFoundError);
-      assert.deepEqual(calls, [`topics.findVocabulary:${id}`]);
+      assert.deepEqual(calls, [`topics.findVocabulary:7:${id}`]);
     });
   }
+
+  await t.test("someone else's private vocabulary: VocabularyNotFoundError, progress is not queried", async () => {
+    const { catalog, calls } = setupPrivate();
+    await assert.rejects(catalog.getVocabulary(23, 7), VocabularyNotFoundError);
+    assert.deepEqual(calls, ['topics.findVocabulary:7:23']);
+    assert.equal((await catalog.getVocabulary(23, 8)).vocabulary.title, 'My words', 'the author sees it');
+  });
 });
