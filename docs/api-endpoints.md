@@ -34,7 +34,7 @@ Status: **agreed** (2026-12-14). Built routes are marked **done**. It merges the
 | POST | `/api/auth/register` | 🌐 | done; 201, no session; the user gets the default roles from config |
 | POST | `/api/auth/login` | 🌐 | done |
 | POST | `/api/auth/logout` | 👤 | done |
-| GET | `/api/auth/me` | 👤 | done; **change:** `role` becomes `roles: string[]` |
+| GET | `/api/auth/me` | 👤 | done; returns `roles: string[]` (also in the `login` response) |
 
 ## 2. Catalog (learning)
 

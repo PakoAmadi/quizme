@@ -78,7 +78,7 @@ The schema is in `db/migrations/`, one file per area (see README → Database fo
 
 Checked on a throwaway Postgres 17 with seed data (every rule rejects bad data, normal operations pass, `seed --reset` works). Not yet applied to the user's database.
 
-- **`user_roles(user_id, role, granted_by, granted_at)`**, PK `(user_id, role)`; `role IN ('admin', 'quiz_creator', 'exam_organizer')`; `granted_by` NULL = system. Existing admins get `admin`, every user gets `quiz_creator`. **`users.role` stays for now** (expand, then contract): the API and the seed still read and write it, and new users get no `user_roles` rows until the auth code switches; a later migration drops the column. Default roles for new users come from config (`DEFAULT_ROLES`). `requireRole(r)` passes when the user has `r` or `admin`.
+- **`user_roles(user_id, role, granted_by, granted_at)`**, PK `(user_id, role)`; `role IN ('admin', 'quiz_creator', 'exam_organizer')`; `granted_by` NULL = system. Existing admins get `admin`, every user gets `quiz_creator`. **`users.role` stays for now** (expand, then contract): since 2026-12-14 the API and the seed use only `user_roles`, so the next migration can drop the column. Default roles for new users come from config (`DEFAULT_ROLES`). `requireRole(r)` passes when the user has `r` or `admin`.
 - **`topics.owner_id`**: NULL = public catalog, otherwise the author's private tree. A child has the same owner as its parent, enforced like `009`: `owner_key = coalesce(owner_id, 0)` and a composite FK `(parent_id, owner_key) → topics (id, owner_key)`. The sibling-title unique index must include `owner_key`, or two authors couldn't both have a root topic "English".
 - **Moderation:** `topics.hidden_at`, `hidden_by`, `hidden_reason` (optional, shown to the author).
 - **`topic_shares(topic_id, owner_id, user_id, granted_at)`**, PK `(topic_id, user_id)`: `owner_id` copies the topic's owner, so a composite FK accepts private topics only and a CHECK keeps the owner out. No role column: recipients only view.
@@ -96,17 +96,17 @@ Checked on a throwaway Postgres 17 with seed data (every rule rejects bad data, 
 ## Status
 
 **Done** (`apps/api`):
-- auth: register, login, logout, me, csrf;
+- auth: register, login, logout, me, csrf; roles as a set from `user_roles` (`requireRole`/`hasRole` with `admin` implied, `DEFAULT_ROLES` on registration, `grant-role`/`revoke-role` scripts, three seed accounts);
 - typed `pipe`; router with PATCH, query params and `Allow` on 405; `validateParams`, `validateQuery`, strict `Id`;
-- migrations runner, `set-role` and `seed` scripts;
+- migrations runner and `seed` script;
 - DB schema, migrations `002`–`009`, with seed data;
 - catalog: `GET /api/topics`, `/api/topics/:id`, `/api/tests/:id`, `/api/vocabularies/:id` (Leitner progress);
-- 282 tests passing, 6 `todo` (2026-12-14).
+- 310 tests passing, 6 `todo` (2026-12-14).
 
 On the user's machine, port 3000 may be taken by another project's container (`realworld-docker-api-1`); then run the API with `PORT=3001 npm run dev:api`.
 
 **Next, in order:**
-1. Roles in auth (`AuthUser.roles` from `user_roles`, `requireRole`, default roles on registration, `grant-role` script, seed), then a migration dropping `users.role`; the visibility filter (`visible_topics`) in the existing catalog repositories.
+1. A migration dropping `users.role` (nothing reads or writes it now); the visibility filter (`visible_topics`) in the existing catalog repositories.
 2. Attempt engine (tests, reviews, exams).
 3. Authoring ("studio"): topics, questions, words, tests, sharing; then exams for organizers.
 4. Statistics, import, admin (users, roles, moderation).

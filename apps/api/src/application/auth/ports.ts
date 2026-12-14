@@ -3,14 +3,14 @@ import type { Role } from '@app/shared';
 /** Who is making the request: what every protected handler gets in ctx.user. */
 export interface AuthUser {
   id: number;
-  role: Role;
+  roles: Role[];
 }
 
 export interface UserRecord {
   id: number;
   name: string;
   email: string;
-  role: Role;
+  roles: Role[];
   createdAt: Date;
 }
 
@@ -20,7 +20,7 @@ export interface UserWithCredentials extends UserRecord {
 
 export interface UserRepository {
   /** Throws EmailAlreadyTakenError on duplicate email. */
-  create(data: { name: string; email: string; passwordHash: string }): Promise<UserRecord>;
+  create(data: { name: string; email: string; passwordHash: string; roles: readonly Role[] }): Promise<UserRecord>;
   findByEmail(email: string): Promise<UserWithCredentials | null>;
   findById(id: number): Promise<UserRecord | null>;
 }

@@ -28,7 +28,7 @@ export const createContainer = ({ db, config }: { db: Database; config: AppConfi
   const wordProgress = new PgWordProgressRepository(db);
 
   // ---- application ----
-  const auth = makeAuthUseCases({ users, passwords, sessions });
+  const auth = makeAuthUseCases({ users, passwords, sessions, defaultRoles: config.defaultRoles });
   const catalog = makeCatalogUseCases({topics, tests, attempts, wordProgress});
 
   // ---- interfaces ----

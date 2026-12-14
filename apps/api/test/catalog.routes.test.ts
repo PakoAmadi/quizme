@@ -16,7 +16,7 @@ import { mockReq, mockRes } from './helpers.ts';
  * session store are fakes. Checks what a client actually gets over HTTP.
  */
 const setup = () => {
-  const user: AuthUser = { id: 7, role: 'user' };
+  const user: AuthUser = { id: 7, roles: ['quiz_creator'] };
   const sessions = { findUser: async (token: string) => (token === 'good' ? user : null) };
   const authStage = makeAuthStage([sessionCookieStrategy({ sessions, cookieName: 'sid' })]);
 

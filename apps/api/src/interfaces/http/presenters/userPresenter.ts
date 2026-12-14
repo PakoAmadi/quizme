@@ -5,6 +5,6 @@ export const presentUser = (u: UserRecord): PublicUser => ({
   id: u.id,
   name: u.name,
   email: u.email,
-  role: u.role,
+  roles: u.roles,
   createdAt: u.createdAt.toISOString(),
 });

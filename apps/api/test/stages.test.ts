@@ -1,3 +1,4 @@
+import type { Role } from '@app/shared';
 import { LoginInput } from '@app/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -37,7 +38,7 @@ test('cookies', async (t) => {
 });
 
 test('authStage', async (t) => {
-  const user: AuthUser = { id: 1, role: 'user' };
+  const user: AuthUser = { id: 1, roles: ['quiz_creator'] };
   const sessions = { findUser: async (token: string) => (token === 'good' ? user : null) };
 
   await t.test('session cookie strategy', async () => {
@@ -48,18 +49,31 @@ test('authStage', async (t) => {
   });
 
   await t.test('falls through to the next strategy', async () => {
-    const tokens = { verify: (t: string) => (t === 'jwt' ? { id: 2, role: 'admin' as const } : null) };
+    const tokens = { verify: (t: string) => (t === 'jwt' ? { id: 2, roles: ['admin' as const] } : null) };
     const stage = makeAuthStage([sessionCookieStrategy({ sessions, cookieName: 'sid' }), bearerTokenStrategy({ tokens })]);
     assert.deepEqual(await run(stage, mockReq({ headers: { authorization: 'Bearer jwt' } })), {
-      user: { id: 2, role: 'admin' },
+      user: { id: 2, roles: ['admin'] },
     });
     await assert.rejects(run(stage, mockReq({ headers: { authorization: 'Basic jwt' } })), UnauthorizedError);
   });
 });
 
-test('requireRole', async () => {
-  await run(requireRole('admin'), mockReq(), { user: { id: 1, role: 'admin' } });
-  await assert.rejects(run(requireRole('admin'), mockReq(), { user: { id: 1, role: 'user' } }), ForbiddenError);
+test('requireRole', async (t) => {
+  const as = (...roles: Role[]) => ({ user: { id: 1, roles } });
+
+  await t.test('passes with the role', async () => {
+    await run(requireRole('exam_organizer'), mockReq(), as('quiz_creator', 'exam_organizer'));
+  });
+  await t.test('admin implies every role', async () => {
+    await run(requireRole('exam_organizer'), mockReq(), as('admin'));
+  });
+  await t.test('one of several is enough', async () => {
+    await run(requireRole('admin', 'quiz_creator'), mockReq(), as('quiz_creator'));
+  });
+  await t.test('403 without the role, and with no roles at all', async () => {
+    await assert.rejects(run(requireRole('admin'), mockReq(), as('quiz_creator')), ForbiddenError);
+    await assert.rejects(run(requireRole('quiz_creator'), mockReq(), as()), ForbiddenError);
+  });
 });
 
 test('csrfStage', async () => {

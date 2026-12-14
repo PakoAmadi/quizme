@@ -146,13 +146,17 @@ try {
     const userIds = new Map<UserKey, number>();
     for (const u of SEED_USERS) {
       const { rows } = await tx.query<{ id: number }>(
-        `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)
+        `INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3)
          ON CONFLICT ((lower(email))) DO UPDATE
-           SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash, role = EXCLUDED.role
+           SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash
          RETURNING id`,
-        [u.name, u.email, await hash(u.password), u.role],
+        [u.name, u.email, await hash(u.password)],
       );
-      userIds.set(u.key, rows[0]!.id);
+      const userId = rows[0]!.id;
+      // An existing account gets exactly the seed roles
+      await tx.query('DELETE FROM user_roles WHERE user_id = $1', [userId]);
+      await tx.query('INSERT INTO user_roles (user_id, role) SELECT $1, unnest($2::text[])', [userId, u.roles]);
+      userIds.set(u.key, userId);
     }
     const adminId = required(userIds, 'admin');
 
@@ -416,11 +420,11 @@ try {
 
   // -- Summary --------------------------------------------------------------------------
   console.log('Seed complete:');
-  for (const table of ['users', ...[...LEARNING_TABLES].reverse()]) {
+  for (const table of ['users', 'user_roles', ...[...LEARNING_TABLES].reverse()]) {
     const { rows } = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM ${table}`);
     console.log(`  ${table.padEnd(16)} ${rows[0]!.count}`);
   }
-  console.log(`Accounts: ${SEED_USERS.map((u) => `${u.email} (${u.role})`).join(', ')}; passwords are in scripts/seed-data.ts`);
+  console.log(`Accounts: ${SEED_USERS.map((u) => `${u.email} (${u.roles.join(', ')})`).join('; ')}. Passwords are in scripts/seed-data.ts`);
 } catch (error) {
   console.error('Seed failed:', error instanceof Error ? error.message : error);
   process.exitCode = 1;

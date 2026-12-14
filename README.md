@@ -65,12 +65,12 @@ Run every command from the `quizme/` root.
 
 ### First admin
 
-With seed data, log in as `admin@quizme.test`; the passwords of both seed accounts are in `apps/api/scripts/seed-data.ts`.
+With seed data, log in as `admin@quizme.test`. The seed also creates `student@quizme.test` (`quiz_creator`) and `organizer@quizme.test` (`quiz_creator`, `exam_organizer`); the passwords are in `apps/api/scripts/seed-data.ts`.
 
-Otherwise, register through the API, then promote the user:
+Otherwise, register through the API, then grant the user `admin`:
 
 ```bash
-npm run set-role -w @app/api -- you@example.com admin
+npm run grant-role -w @app/api -- you@example.com admin
 ```
 
 ## Commands
@@ -83,7 +83,8 @@ npm run set-role -w @app/api -- you@example.com admin
 | `npm run migrate -w @app/api` | Apply new migrations |
 | `npm run seed -w @app/api` | Fill an empty database with development data; refuses in production |
 | `npm run seed -w @app/api -- --reset` | Delete all learning data and seed accounts, then seed again |
-| `npm run set-role -w @app/api -- <email> <admin\|user>` | Change a user's role |
+| `npm run grant-role -w @app/api -- <email> <role>` | Give a user a role: `admin`, `quiz_creator` or `exam_organizer` |
+| `npm run revoke-role -w @app/api -- <email> <role>` | Take a role away; refuses to remove the last admin |
 
 Add a dependency to a specific package from the root too: `npm i <package> -w @app/api`.
 
@@ -96,6 +97,9 @@ Add a dependency to a specific package from the root too: `npm i <package> -w @a
 | `PG_HOST`, `PG_PORT` | `localhost`, `5432` | Postgres address |
 | `PG_USER`, `PG_PASSWORD`, `PG_DB_NAME` | `app`, `app`, `quizme` | Match `docker-compose.yml` |
 | `SESSION_TTL_SECONDS` | `2592000` (30 days) | Session lifetime |
+| `DEFAULT_ROLES` | `quiz_creator` | Roles a new user gets on registration, comma-separated; empty = none; `admin` is not allowed |
+
+A variable that is not set (or empty) takes its default. A value that is set but invalid (for example `PORT=30o1`) stops the server at startup with the variable's name, instead of silently falling back to the default.
 
 Only `apps/api/src/infrastructure/config/config.ts` reads `process.env`; a test enforces this.
 
@@ -181,7 +185,7 @@ Create generic stages such as `validateBody(schema)` in a separate constant **be
 ### Authentication
 
 - **Sessions** stored in Postgres. The `sid` cookie (httpOnly, SameSite=Lax) holds a random token; the database stores only its SHA-256 hash.
-- The role is read from `users` on every request, so role changes and logouts take effect immediately.
+- **Roles** are a set (`AuthUser.roles`), read from `user_roles` on every request, so granting or revoking a role and logging out take effect immediately. `admin` implies every other role: `requireRole(...roles)` passes when the user has any of the roles or `admin`, and use cases check the same with `hasRole(user, role)` (`application/auth/roles.ts`). A new user gets `DEFAULT_ROLES`.
 - **CSRF** uses the double-submit pattern: the `XSRF-TOKEN` cookie plus the `X-XSRF-TOKEN` header. These are Angular `HttpClient`'s default names, so the frontend needs no configuration; it only has to call `GET /api/auth/csrf` on startup.
 - Every state-changing route starts with `csrfStage`.
 - JWT support (`HmacTokenService`, `bearerTokenStrategy`) is already written but not wired in. To enable it, add the strategy to `makeAuthStage([...])` in `container.ts`.
@@ -230,7 +234,7 @@ Rules that need other rows (no cycles in the topic tree, a vocabulary test only 
 
 An attempt has a `kind`: `test` (an attempt at a test, `test_id` set) or `review` (spaced-repetition review of due words, no test; `topic_id` limits it to one vocabulary topic, `NULL` means all of them). Starting a test that already has an open attempt should resume that attempt, or close it first if its deadline has passed.
 
-**Roles and visibility.** Roles are a set per user in `user_roles` (`admin`, `quiz_creator`, `exam_organizer`); `admin` implies the others. `users.role` is still there until the API reads `user_roles`; a later migration drops it. Which topics a user can see in the learning area is decided in one place, `visible_topics(user_id)`: the public catalog, their own tree (hidden topics included, flagged), and subtrees of topics shared with them unless the topic or an ancestor is hidden.
+**Roles and visibility.** Roles are a set per user in `user_roles` (`admin`, `quiz_creator`, `exam_organizer`); `admin` implies the others. The API reads and writes only `user_roles`; the old `users.role` column is no longer used and a later migration drops it. Which topics a user can see in the learning area is decided in one place, `visible_topics(user_id)`: the public catalog, their own tree (hidden topics included, flagged), and subtrees of topics shared with them unless the topic or an ancestor is hidden.
 
 An exam attempt has `kind = 'exam'` and both `test_id` and `exam_id`.
 

@@ -17,7 +17,7 @@ Things we decided to postpone. Each entry says what it is, why it waits, and wha
 - **Affects:**
   - `llm_providers` will need an owner (`owner_id`), so each author has their own providers instead of only admin-configured ones;
   - the `generation_jobs` queue and lease from `008`/`009` stay as designed but unused until then;
-  - personal API tokens (`api_tokens`, bearer strategy in `authStage`): a token's effective rights are its scopes limited by the owner's roles at request time.
+  - personal API tokens (`api_tokens`, bearer strategy in `authStage`): a token's effective rights are its scopes limited by the owner's roles at request time. A JWT carries a snapshot of the roles from when it was issued (`HmacTokenService`), so the bearer strategy must read the owner's current roles from the database after `verify` and intersect them; otherwise a revoked role keeps working until the token expires.
 
 ## Recipient groups
 

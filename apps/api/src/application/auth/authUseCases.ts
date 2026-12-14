@@ -1,4 +1,4 @@
-import type { LoginInput, RegisterInput } from '@app/shared';
+import type {LoginInput, RegisterInput, Role} from '@app/shared';
 import { InvalidCredentialsError, UserNotFoundError } from '../../domain/errors.ts';
 import type { PasswordHasher, SessionMeta, SessionStore, UserRepository } from './ports.ts';
 
@@ -6,16 +6,17 @@ interface Deps {
   users: UserRepository;
   passwords: PasswordHasher;
   sessions: SessionStore;
+  defaultRoles: readonly Role[];
 }
 
 /**
  * Authentication and profile use cases.
  * Input is expected to be validated at the boundary (HTTP schemas).
  */
-export const makeAuthUseCases = ({ users, passwords, sessions }: Deps) => ({
+export const makeAuthUseCases = ({ users, passwords, sessions, defaultRoles }: Deps) => ({
   async registerUser({ name, email, password }: RegisterInput) {
     const passwordHash = await passwords.hash(password);
-    return users.create({ name, email, passwordHash });
+    return users.create({ name, email, passwordHash, roles: defaultRoles });
   },
 
   async loginUser({ email, password }: LoginInput, meta: SessionMeta) {

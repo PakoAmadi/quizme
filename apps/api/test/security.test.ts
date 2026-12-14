@@ -54,9 +54,26 @@ test('JWT (kept for the bearer strategy)', async (t) => {
     assert.equal(verifyToken(`${header}.${body}.${sig}`, secret), null);
   });
 
-  await t.test('HmacTokenService validates the role', () => {
+  await t.test('HmacTokenService validates the roles', () => {
     const tokens = new HmacTokenService({ secret });
-    assert.deepEqual(tokens.verify(tokens.issue({ id: 5, role: 'admin' })), { id: 5, role: 'admin' });
-    assert.equal(tokens.verify(generateToken({ id: 5, role: 'root' }, secret)), null);
+    assert.deepEqual(tokens.verify(tokens.issue({ id: 5, roles: ['admin'] })), { id: 5, roles: ['admin'] });
+    assert.equal(tokens.verify(generateToken({ id: 5, roles: ['root'] }, secret)), null);
+  });
+
+  await t.test('HmacTokenService: no roles is a valid user', () => {
+    const tokens = new HmacTokenService({ secret });
+    assert.deepEqual(tokens.verify(tokens.issue({ id: 5, roles: [] })), { id: 5, roles: [] });
+  });
+
+  await t.test('HmacTokenService rejects payloads of the old or a broken shape', () => {
+    const tokens = new HmacTokenService({ secret });
+    for (const payload of [
+      { id: 5, role: 'admin' }, // issued before roles became a set
+      { id: 5, roles: 'admin' }, // not an array
+      { id: 5, roles: ['admin', 7] }, // not a string
+      { id: '5', roles: [] }, // id is not a number
+    ]) {
+      assert.equal(tokens.verify(generateToken(payload, secret)), null, JSON.stringify(payload));
+    }
   });
 });

@@ -1,14 +1,15 @@
+import type { Role } from '@app/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeAuthUseCases } from '../src/application/auth/authUseCases.ts';
 import type { SessionStore, UserRepository, UserWithCredentials } from '../src/application/auth/ports.ts';
 import { InvalidCredentialsError, UserNotFoundError } from '../src/domain/errors.ts';
 
-const setup = () => {
+const setup = (defaultRoles: readonly Role[] = ['quiz_creator']) => {
   const stored: UserWithCredentials[] = [];
   const users: UserRepository = {
-    async create({ name, email, passwordHash }) {
-      const u = { id: stored.length + 1, name, email, role: 'user' as const, createdAt: new Date(0), passwordHash };
+    async create({ name, email, passwordHash, roles }) {
+      const u = { id: stored.length + 1, name, email, createdAt: new Date(0), passwordHash, roles: [...roles] };
       stored.push(u);
       const { passwordHash: _p, ...rec } = u;
       return rec;
@@ -38,7 +39,7 @@ const setup = () => {
     revoke: async (t) => void revoked.push(t),
     revokeAllForUser: async () => {},
   };
-  return { auth: makeAuthUseCases({ users, passwords, sessions }), stored, verifyCalls, revoked };
+  return { auth: makeAuthUseCases({ users, passwords, sessions, defaultRoles }), stored, verifyCalls, revoked };
 };
 
 test('auth use cases', async (t) => {
@@ -48,6 +49,19 @@ test('auth use cases', async (t) => {
     assert.equal(user.email, 'ann@x.io');
     assert.ok(!('passwordHash' in user));
     assert.equal(stored[0]!.passwordHash, 'hashed:secret123');
+  });
+
+  await t.test('register gives the default roles from config', async () => {
+    const { auth, stored } = setup();
+    const user = await auth.registerUser({ name: 'Ann', email: 'ann@x.io', password: 'secret123' });
+    assert.deepEqual(stored[0]!.roles, ['quiz_creator']);
+    assert.deepEqual(user.roles, ['quiz_creator']);
+  });
+
+  await t.test('register takes the roles from the dependency, not hardcoded', async () => {
+    const { auth } = setup(['quiz_creator', 'exam_organizer']);
+    const user = await auth.registerUser({ name: 'Ann', email: 'ann@x.io', password: 'secret123' });
+    assert.deepEqual(user.roles, ['quiz_creator', 'exam_organizer']);
   });
 
   await t.test('login creates a session and never returns the hash', async () => {

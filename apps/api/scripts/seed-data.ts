@@ -1,13 +1,28 @@
 // Development data for `npm run seed`. Small on purpose: enough to click through
 // every feature and see non-empty statistics. Content is in Russian, like the UI.
 
-import type { TestSettings } from '@app/shared';
+import type { Role, TestSettings } from '@app/shared';
+
+interface SeedUser {
+  key: string;
+  name: string;
+  email: string;
+  password: string;
+  roles: readonly Role[];
+}
 
 /** Seed accounts. Development only: the seed script refuses to run in production. */
 export const SEED_USERS = [
-  { key: 'admin', name: 'Admin', email: 'admin@quizme.test', password: 'admin-pass-123', role: 'admin' },
-  { key: 'student', name: 'Student', email: 'student@quizme.test', password: 'student-pass-123', role: 'user' },
-] as const;
+  { key: 'admin', name: 'Admin', email: 'admin@quizme.test', password: 'admin-pass-123', roles: ['admin'] },
+  { key: 'student', name: 'Student', email: 'student@quizme.test', password: 'student-pass-123', roles: ['quiz_creator'] },
+  {
+    key: 'organizer',
+    name: 'Organizer',
+    email: 'organizer@quizme.test',
+    password: 'organizer-pass-123',
+    roles: ['quiz_creator', 'exam_organizer'],
+  },
+] as const satisfies readonly SeedUser[];
 export type UserKey = (typeof SEED_USERS)[number]['key'];
 
 

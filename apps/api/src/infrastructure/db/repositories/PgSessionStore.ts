@@ -30,12 +30,14 @@ export class PgSessionStore implements SessionStore {
 
   async findUser(token: string): Promise<AuthUser | null> {
     if (!token) return null;
-    // Role is read from users on every request, so a role change applies immediately.
+    // Roles are read on every request, so granting or revoking a role applies immediately.
     const { rows } = await this.#db.query<AuthUser>(
-      `SELECT u.id, u.role
-         FROM sessions s
-         JOIN users u ON u.id = s.user_id
-        WHERE s.id_hash = $1 AND s.expires_at > now()`,
+      `SELECT u.id, coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles
+          FROM sessions s
+          JOIN users u ON u.id = s.user_id
+          LEFT JOIN user_roles r ON r.user_id = u.id
+         WHERE s.id_hash = $1 AND s.expires_at > now()
+         GROUP BY u.id`,
       [hashToken(token)],
     );
     return rows[0] ?? null;
