@@ -214,6 +214,7 @@ One migration per area:
 | `008_llm_generation.sql` | `llm_providers`, `generation_jobs`; adds `generation_job_id` to `questions` and `words` |
 | `009_integrity_and_review.sql` | No new tables: topic-type FKs, review attempts, one open attempt, job lease |
 | `010_roles_sharing_exams.sql` | `user_roles`, `topic_shares`, `exams`, `exam_participants`; topic owners and moderation; exam attempts; the `visible_topics(user_id)` function |
+| `011_drop_users_role.sql` | Drops `users.role`: roles live only in `user_roles` |
 
 Rules the database enforces itself:
 
@@ -234,7 +235,7 @@ Rules that need other rows (no cycles in the topic tree, a vocabulary test only 
 
 An attempt has a `kind`: `test` (an attempt at a test, `test_id` set) or `review` (spaced-repetition review of due words, no test; `topic_id` limits it to one vocabulary topic, `NULL` means all of them). Starting a test that already has an open attempt should resume that attempt, or close it first if its deadline has passed.
 
-**Roles and visibility.** Roles are a set per user in `user_roles` (`admin`, `quiz_creator`, `exam_organizer`); `admin` implies the others. The API reads and writes only `user_roles`; the old `users.role` column is no longer used and a later migration drops it. Which topics a user can see in the learning area is decided in one place, `visible_topics(user_id)`: the public catalog, their own tree (hidden topics included, flagged), and subtrees of topics shared with them unless the topic or an ancestor is hidden.
+**Roles and visibility.** Roles are a set per user in `user_roles` (`admin`, `quiz_creator`, `exam_organizer`); `admin` implies the others. `010` copied the old single role (`users.role`) into `user_roles`, and `011` dropped the column. Which topics a user can see in the learning area is decided in one place, `visible_topics(user_id)`: the public catalog, their own tree (hidden topics included, flagged), and subtrees of topics shared with them unless the topic or an ancestor is hidden.
 
 An exam attempt has `kind = 'exam'` and both `test_id` and `exam_id`.
 

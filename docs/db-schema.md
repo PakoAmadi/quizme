@@ -1,11 +1,11 @@
 # Database schema
 
-Built from `db/migrations/001`–`010`. Split into logical parts; tables from
+Built from `db/migrations/001`–`011`. Split into logical parts; tables from
 other parts are repeated with their key columns only. The migration that added
 or changed a part is in its heading; the rules the database enforces are listed
 in README → Database.
 
-## 1. Users, roles and sessions (`001`, `010`)
+## 1. Users, roles and sessions (`001`, `010`, `011`)
 
 ```mermaid
 erDiagram
@@ -14,7 +14,6 @@ erDiagram
         text name
         text email "unique lower(email)"
         text password_hash
-        text role "admin | user; superseded by user_roles, to be dropped"
         timestamptz created_at
     }
     user_roles {
